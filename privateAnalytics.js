@@ -12,20 +12,21 @@ const analyticsLoginLimiter = require('express-rate-limit')({
   legacyHeaders: false,
   message: 'Too many dashboard requests. Please try again later.'
 });
-let lastCleanupDay = '';
-function purgeOldRecords(db) {
-  const today = new Date().toISOString().slice(0, 10);
-  if (today === lastCleanupDay) return;
-  db.run("DELETE FROM private_analytics WHERE event = 'search_term' AND day < date('now','-29 days')",
-    err => {
-      if (err) console.error('Analytics retention cleanup error:', err.message);
-      else lastCleanupDay = today;
-    });
+let cleanupTimer;
+function purgeOldRecords(db, done = () => {}) {
+  db.run("DELETE FROM private_analytics WHERE event = 'search_term' AND day < date('now','-29 days')", err => {
+    if (err) return done(err);
+    db.run("DELETE FROM private_visitors WHERE day < date('now','-29 days')", done);
+  });
+}
+function scheduledCleanup(db) {
+  purgeOldRecords(db, err => { if (err) console.error('Analytics retention cleanup error:', err.message); });
 }
 function safeSearchTerm(value) {
-  const term = String(value).trim().slice(0, 100);
+  const raw = String(value).trim();
+  const term = raw.slice(0, 100);
   // Avoid retaining obvious contact details or identifiers in search terms.
-  if (/@|https?:|www\.|\b\d{7,}\b|\+\d[\d\s()-]{7,}/i.test(term)) return '[redacted search]';
+  if (/@|https?:|www\.|\b(?:\d[\s().-]*){7,}|\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(raw)) return '[redacted search]';
   return term.replace(/[\x00-\x1f]/g, '');
 }
 
@@ -38,12 +39,14 @@ function initAnalytics() {
       PRIMARY KEY(day,event,detail)
     )`, err => {
       if (err) return reject(err);
-      db.run("DELETE FROM private_analytics WHERE event = 'search_term' AND day < date('now','-29 days')",
-        cleanupError => {
-          if (cleanupError) return reject(cleanupError);
-          lastCleanupDay = new Date().toISOString().slice(0, 10);
-          db.run(`CREATE TABLE IF NOT EXISTS private_visitors (day TEXT NOT NULL, visitor TEXT NOT NULL, PRIMARY KEY(day,visitor))`, e => e ? reject(e) : resolve());
+      db.run(`CREATE TABLE IF NOT EXISTS private_visitors (day TEXT NOT NULL, visitor TEXT NOT NULL, PRIMARY KEY(day,visitor))`, e => {
+        if (e) return reject(e);
+        purgeOldRecords(db, err => {
+          if (err) return reject(err);
+          if (!cleanupTimer) { cleanupTimer = setInterval(() => scheduledCleanup(db), 60 * 60 * 1000); cleanupTimer.unref(); }
+          resolve();
         });
+      });
     });
   });
 }
@@ -53,7 +56,6 @@ function count(event, detail = '') {
   detail = event === 'store_click' ? String(detail).slice(0,100).replace(/[^a-z0-9.-]/gi,'') : ''; 
   const db = getDb();
   if (!db) return;
-  purgeOldRecords(db);
   db.run(`INSERT INTO private_analytics (day,event,detail,count)
     VALUES (date('now'),?,?,1)
     ON CONFLICT(day,event,detail) DO UPDATE SET count=count+1`,
