@@ -3,6 +3,7 @@ const { getDb } = require('./database');
 const { authenticateToken } = require('./auth');
 const searchService = require('./searchService');
 const router = express.Router();
+const analytics = require('./privateAnalytics');
 
 router.get('/', async (req, res) => {
   try {
@@ -35,6 +36,7 @@ router.get('/', async (req, res) => {
       sort: ['relevance', 'price_asc', 'price_desc', 'rating'].includes(sort) ? sort : 'relevance'
     };
 
+    analytics.count('search', q);
     var results = await searchService.search(q, options);
 
     res.json({
@@ -132,6 +134,14 @@ router.post('/track-view', async (req, res) => {
         console.error('View tracking error:', err);
         return res.status(500).json({ success: false, message: 'Failed to track view' });
       }
+
+      // Private aggregate click count; never modify or redirect the affiliate URL.
+      try {
+        const target = new URL(productUrl);
+        if (['http:', 'https:'].includes(target.protocol) && target.hostname.length <= 100) {
+          analytics.count('store_click', target.hostname.toLowerCase().replace(/^www\./, ''));
+        }
+      } catch (_) { /* Analytics must not interrupt existing view tracking. */ }
 
       if (row) {
         db.run(
