@@ -208,6 +208,18 @@ async function searchGoogleShopping(query, countryConfig, options, limit) {
       // Detect source from item.source or URL
       var detectedSource = (item.source || '').toLowerCase();
       var isGoogleUrl = url.includes('google.com/search') || url.includes('google.com/shopping');
+      var amazonListing = !!affiliateService.getAmazonMarketplace(url) || affiliateService.isAmazonSource(item.source);
+      if (amazonListing && !affiliateService.getAmazonMarketplace(url)) {
+        // Only use the known merchant label for missing or intermediary (Google/Amazon short) URLs.
+        // Never turn an unrelated merchant's real direct URL into an Amazon offer.
+        var fallbackAllowed = url === '#' || !url.startsWith('http');
+        try { var proxy = new URL(url); var proxyHost = proxy.hostname.toLowerCase().replace(/^www\./,''); fallbackAllowed = fallbackAllowed || ['google.com','google.co.uk','google.ca','google.de','amzn.to','a.co'].includes(proxyHost); } catch(e) {}
+        if (!fallbackAllowed) return null;
+        // Preserve the source marketplace when building a title-based search fallback.
+        var sourceMarket = affiliateService.getAmazonListingMarketplace(countryConfig.gl, item.source);
+        url = affiliateService.buildAmazonSearch(sourceMarket, item.title || query);
+        if (!url) return null;
+      }
 
       // Map eBay domains to correct regional domain (prevents eBay redirect kick-out)
       var ebayDomainMap = {
@@ -217,26 +229,10 @@ async function searchGoogleShopping(query, countryConfig, options, limit) {
         'in': 'ebay.in', 'jp': 'ebay.co.jp', 'se': 'ebay.se',
         'pl': 'ebay.pl'
       };
-      if (url.includes('ebay.com') && ebayDomainMap[countryConfig.gl]) {
+      if (!amazonListing && url.includes('ebay.com') && ebayDomainMap[countryConfig.gl]) {
         var targetEbay = ebayDomainMap[countryConfig.gl];
         if (!url.includes(targetEbay)) {
           url = url.replace('ebay.com', targetEbay);
-        }
-      }
-
-      // Map Amazon domains to correct regional domain
-      var amazonDomainMap = {
-        'uk': 'amazon.co.uk', 'de': 'amazon.de', 'fr': 'amazon.fr',
-        'ca': 'amazon.ca', 'au': 'amazon.com.au', 'it': 'amazon.it',
-        'es': 'amazon.es', 'nl': 'amazon.nl', 'br': 'amazon.com.br',
-        'in': 'amazon.in', 'jp': 'amazon.co.jp', 'ae': 'amazon.ae',
-        'sa': 'amazon.sa', 'sg': 'amazon.sg', 'se': 'amazon.se',
-        'pl': 'amazon.pl', 'mx': 'amazon.com.mx', 'tr': 'amazon.com.tr'
-      };
-      if (url.includes('amazon.com') && amazonDomainMap[countryConfig.gl]) {
-        var targetAmazon = amazonDomainMap[countryConfig.gl];
-        if (!url.includes(targetAmazon)) {
-          url = url.replace('amazon.com', targetAmazon);
         }
       }
 
@@ -252,14 +248,10 @@ async function searchGoogleShopping(query, countryConfig, options, limit) {
 
       // If Google gives us a redirect URL (not a direct merchant link),
       // try to build a direct merchant link for known partners
-      if (isGoogleUrl || url === '#' || !url.startsWith('http')) {
+      if (!amazonListing && (isGoogleUrl || url === '#' || !url.startsWith('http'))) {
         var searchQuery = encodeURIComponent(item.title || query);
 
-        if (detectedSource.includes('amazon')) {
-          // Direct Amazon search with affiliate tag
-          var amazonDomain = amazonDomainMap[countryConfig.gl] || 'amazon.com';
-          url = 'https://www.' + amazonDomain + '/s?k=' + searchQuery;
-        } else if (detectedSource.includes('walmart')) {
+        if (detectedSource.includes('walmart')) {
           url = 'https://www.walmart.com/search?q=' + searchQuery;
         } else if (detectedSource.includes('best buy')) {
           url = 'https://www.bestbuy.com/site/searchpage.jsp?st=' + searchQuery;
@@ -322,7 +314,7 @@ async function searchGoogleShopping(query, countryConfig, options, limit) {
         title: item.title || 'Unknown Product',
         description: item.snippet || item.description || '',
         price: parsePrice(item.price),
-        currency: extractCurrency(item.price) || 'USD',
+        currency: extractCurrency(item.price, countryConfig.gl) || 'USD',
         image: thumbnail,
         images: images,
         product_url: url,
@@ -333,7 +325,15 @@ async function searchGoogleShopping(query, countryConfig, options, limit) {
         position: index + 1
       };
 
-      return affiliateService.addAffiliateLink(product);
+      if (amazonListing && affiliateService.isAmazonSource(item.source)) {
+        product.amazon_listing_marketplace = affiliateService.getAmazonListingMarketplace(countryConfig.gl, item.source);
+      }
+      var taggedProduct = affiliateService.addAffiliateLink(product, countryConfig.gl);
+      if (amazonListing) {
+        if (!taggedProduct.amazon_destination) return null;
+        if (taggedProduct.amazon_listing_marketplace !== taggedProduct.amazon_destination) taggedProduct.amazon_cross_market = true;
+      }
+      return taggedProduct;
     })
     .filter(item => item && Number.isFinite(item.price) && item.price > 0);
 }
@@ -646,16 +646,20 @@ function parsePrice(priceStr) {
   return null;
 }
 
-function extractCurrency(priceStr) {
-  if (!priceStr) return 'USD';
-  if (priceStr.includes('$')) return 'USD';
-  if (priceStr.includes('£')) return 'GBP';
-  if (priceStr.includes('€')) return 'EUR';
-  if (priceStr.includes('¥')) return 'JPY';
-  if (priceStr.includes('₹')) return 'INR';
-  if (priceStr.includes('R$')) return 'BRL';
-  if (priceStr.includes('A$')) return 'AUD';
-  if (priceStr.includes('CA$')) return 'CAD';
+function extractCurrency(priceStr, country) {
+  const value = String(priceStr || '').toUpperCase();
+  // Explicit currency symbols/codes take precedence over a bare dollar sign.
+  if (/\bCAD\b|CA\$|C\$/.test(value)) return 'CAD';
+  if (/\bUSD\b|US\$/.test(value)) return 'USD';
+  if (/\bAUD\b|AU\$|A\$/.test(value)) return 'AUD';
+  if (/\bBRL\b|R\$/.test(value)) return 'BRL';
+  if (/\bSGD\b|S\$/.test(value)) return 'SGD';
+  if (/\bMXN\b|MX\$/.test(value)) return 'MXN';
+  if (value.includes('$')) return ({ca:'CAD',au:'AUD',sg:'SGD',mx:'MXN',br:'BRL'}[country] || 'USD');
+  if (value.includes('£') || /\bGBP\b/.test(value)) return 'GBP';
+  if (value.includes('€') || /\bEUR\b/.test(value)) return 'EUR';
+  if (value.includes('¥') || value.includes('￥') || /\bJPY\b/.test(value)) return 'JPY';
+  if (value.includes('₹') || /\bINR\b/.test(value)) return 'INR';
   return 'USD';
 }
 

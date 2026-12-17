@@ -1,26 +1,86 @@
-const AFFILIATE_PROGRAMS = {
-  // Amazon domains — COUNTRY-SPECIFIC tracking IDs
-  // US tag for Americas/Asia/default | UK tag for UK | EU tag for EU
-  'amazon.com': { tag: '?tag=priceengine08-20' },       // US
-  'amazon.co.uk': { tag: '?tag=priceengine21-21' },       // UK
-  'amazon.ca': { tag: '?tag=priceengine08-20' },         // US (same programme)
-  'amazon.de': { tag: '?tag=priceengine0d-21' },          // EU (Germany)
-  'amazon.fr': { tag: '?tag=priceengine0d-21' },          // EU (France)
-  'amazon.it': { tag: '?tag=priceengine0d-21' },          // EU (Italy)
-  'amazon.es': { tag: '?tag=priceengine0d-21' },          // EU (Spain)
-  'amazon.co.jp': { tag: '?tag=priceengine08-20' },      // US default
-  'amazon.in': { tag: '?tag=priceengine08-20' },         // US default
-  'amazon.com.au': { tag: '?tag=priceengine08-20' },     // US default
-  'amazon.com.br': { tag: '?tag=priceengine08-20' },     // US default
-  'amazon.nl': { tag: '?tag=priceengine0d-21' },          // EU (Netherlands)
-  'amazon.se': { tag: '?tag=priceengine0d-21' },          // EU (Sweden)
-  'amazon.pl': { tag: '?tag=priceengine0d-21' },          // EU (Poland)
-  'amazon.sg': { tag: '?tag=priceengine08-20' },         // US default
-  'amazon.ae': { tag: '?tag=priceengine08-20' },         // US default
-  'amazon.sa': { tag: '?tag=priceengine08-20' },         // US default
-  'amazon.com.tr': { tag: '?tag=priceengine08-20' },     // US default
-  'amazon.com.mx': { tag: '?tag=priceengine08-20' },     // US (same programme)
+// Central Amazon marketplace routing and tag selection.
+const AMAZON_LISTING_MARKETPLACES = Object.freeze({
+  us:'amazon.com', uk:'amazon.co.uk', gb:'amazon.co.uk', ca:'amazon.ca',
+  de:'amazon.de', fr:'amazon.fr', it:'amazon.it', es:'amazon.es', nl:'amazon.nl',
+  se:'amazon.se', pl:'amazon.pl', au:'amazon.com.au', br:'amazon.com.br',
+  in:'amazon.in', jp:'amazon.co.jp', ae:'amazon.ae', sa:'amazon.sa',
+  sg:'amazon.sg', mx:'amazon.com.mx', tr:'amazon.com.tr', ie:'amazon.ie',
+  be:'amazon.com.be', za:'amazon.co.za', eg:'amazon.eg'
+});
+const AMAZON_TRACKING_IDS = Object.freeze({
+  'amazon.com':'priceengine08-20', 'amazon.co.uk':'priceengine21-21',
+  'amazon.de':'priceengine0d-21', 'amazon.fr':'priceengine0d-21',
+  'amazon.it':'priceengine0d-21', 'amazon.es':'priceengine0d-21',
+  'amazon.nl':'priceengine0d-21', 'amazon.se':'priceengine0d-21',
+  'amazon.pl':'priceengine0d-21', 'amazon.ie':'priceengine0d-21',
+  'amazon.com.be':'priceengine0d-21'
+});
+const AMAZON_KNOWN_HOSTS = new Set(Object.values(AMAZON_LISTING_MARKETPLACES));
 
+function getAmazonMarketplace(value) {
+  try {
+    const u = new URL(value);
+    if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || u.port) return null;
+    const host = u.hostname.toLowerCase().replace(/^(?:www|m|smile)\./, '');
+    return AMAZON_KNOWN_HOSTS.has(host) ? host : null;
+  } catch (e) { return null; }
+}
+function isAmazonSource(source) {
+  if (typeof source !== 'string') return false;
+  const name=source.trim().toLowerCase();
+  if (name==='amazon' || /^amazon\s+[\w\s-]+$/.test(name)) return true;
+  return [...AMAZON_KNOWN_HOSTS].some(host=>name===host||name.startsWith(host+' ')||name.startsWith(host+'-'));
+}
+function getAmazonDestination(country) {
+  const market = AMAZON_LISTING_MARKETPLACES[String(country || '').toLowerCase()];
+  // Canada and all non-UK/non-European markets route to Amazon US.
+  return market && Object.prototype.hasOwnProperty.call(AMAZON_TRACKING_IDS, market) ? market : 'amazon.com';
+}
+function getAmazonListingMarketplace(country, source) {
+  const name=String(source || '').toLowerCase().trim();
+  const host=[...AMAZON_KNOWN_HOSTS].sort((a,b)=>b.length-a.length)
+    .find(h=>name===h||name.startsWith(h+' ')||name.startsWith(h+'-'));
+  if(host)return host;
+  const alias=name.match(/^amazon\s+(us|usa|uk|gb|ca|canada|de|germany|fr|it|es|nl|au|jp|br|in|sg|mx|pl|se|ae|sa|tr)\b/);
+  const code=alias?({usa:'us',canada:'ca',germany:'de'}[alias[1]]||alias[1]):String(country||'').toLowerCase();
+  return Object.prototype.hasOwnProperty.call(AMAZON_LISTING_MARKETPLACES,code)?AMAZON_LISTING_MARKETPLACES[code]:'amazon.com';
+}
+function buildAmazonSearch(marketplace,title) {
+  if(!AMAZON_KNOWN_HOSTS.has(marketplace)||typeof title!=='string'||!title.trim())return null;
+  const url=new URL('https://www.'+marketplace+'/s');
+  url.searchParams.set('k',title.trim());
+  return url.toString();
+}
+function normalizeAmazonUrl(value,country,title) {
+  const origin=getAmazonMarketplace(value);
+  if(!origin)return null;
+  const target=country?getAmazonDestination(country):
+    (Object.prototype.hasOwnProperty.call(AMAZON_TRACKING_IDS,origin)?origin:'amazon.com');
+  const original=new URL(value);
+  const asin=original.pathname.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:\/|$)/i);
+  const keyword=original.searchParams.get('k')||original.searchParams.get('field-keywords');
+  let url;
+  if(origin!==target){
+    // Preserve a known ASIN; discard market-specific parameters when crossing marketplaces.
+    if(asin)url=new URL('https://www.'+target+'/dp/'+asin[1].toUpperCase());
+    else {
+      const fallback=buildAmazonSearch(target,keyword||title);
+      if(!fallback)return null;
+      url=new URL(fallback);
+    }
+  }else if(!asin&&!keyword&&typeof title==='string'&&title.trim()){
+    url=new URL(buildAmazonSearch(target,title));
+  }else{
+    url=original; url.protocol='https:'; url.hostname='www.'+target;
+  }
+  // Replace, never append, any existing tag.
+  for(const key of [...url.searchParams.keys()])if(key.toLowerCase()==='tag')url.searchParams.delete(key);
+  url.searchParams.set('tag',AMAZON_TRACKING_IDS[target]);
+  return {url:url.toString().replace(/'/g,'%27'),destination:target,listingMarketplace:origin,
+    crossMarketplace:origin!==target,searchFallback:!/\/(?:dp|gp\/product)\/[A-Z0-9]{10}(?:\/|$)/i.test(url.pathname)};
+}
+
+const AFFILIATE_PROGRAMS = {
   // eBay domains — now include mkrid (marketplace referrer) and siteid for proper tracking
   // mkrid and siteid are REQUIRED for eBay Partner Network to attribute clicks correctly
   'ebay.com':    { tag: '?campid=5339220900&mkevt=1&toolid=10001&mkcid=1&mkrid=711-53200-19255-0&siteid=0' },   // US
@@ -88,28 +148,6 @@ const AFFILIATE_PROGRAMS = {
 // Map merchant names from SerpAPI "source" field to affiliate programs
 // This is the PRIMARY matching method since SerpAPI returns Google Shopping redirect URLs
 const MERCHANT_MAP = {
-  // Amazon — all regional domains
-  'amazon': 'amazon.com',
-  'amazon.com': 'amazon.com',
-  'amazon.co.uk': 'amazon.co.uk',
-  'amazon.ca': 'amazon.ca',
-  'amazon.de': 'amazon.de',
-  'amazon.fr': 'amazon.fr',
-  'amazon.it': 'amazon.it',
-  'amazon.es': 'amazon.es',
-  'amazon.co.jp': 'amazon.co.jp',
-  'amazon.in': 'amazon.in',
-  'amazon.com.au': 'amazon.com.au',
-  'amazon.com.br': 'amazon.com.br',
-  'amazon.nl': 'amazon.nl',
-  'amazon.se': 'amazon.se',
-  'amazon.pl': 'amazon.pl',
-  'amazon.sg': 'amazon.sg',
-  'amazon.ae': 'amazon.ae',
-  'amazon.sa': 'amazon.sa',
-  'amazon.com.tr': 'amazon.com.tr',
-  'amazon.com.mx': 'amazon.com.mx',
-
   // eBay — all regional domains
   'ebay': 'ebay.com',
   'ebay.com': 'ebay.com',
@@ -234,11 +272,21 @@ function getAffiliateByUrl(urlString) {
   }
 }
 
-function addAffiliateLink(product) {
+function addAffiliateLink(product, country) {
   if (!product || !product.product_url) return product;
+  const amazon = normalizeAmazonUrl(product.product_url, country, product.title);
+  if (amazon) {
+    product.original_url = product.original_url || product.product_url;
+    product.product_url = amazon.url;
+    product.amazon_destination = amazon.destination;
+    product.amazon_listing_marketplace = product.amazon_listing_marketplace || amazon.listingMarketplace;
+    product.amazon_cross_market = !!product.amazon_cross_market || amazon.crossMarketplace;
+    product.amazon_search_fallback = amazon.searchFallback;
+    return product;
+  }
+  if (isAmazonSource(product.source) || getAmazonMarketplace(product.product_url)) return product;
 
-  // eBay-only fix: canonicalise tracking on genuine eBay item URLs.
-  // Leave Amazon and every other retailer's original behaviour unchanged.
+  // eBay: preserve the existing verified marketplace parameters.
   try {
     const parsed = new URL(product.product_url);
     const hostname = parsed.hostname.toLowerCase().replace(/^www\./, '');
@@ -310,4 +358,9 @@ function addAffiliateLink(product) {
   return product;
 }
 
-module.exports = { addAffiliateLink };
+const amazonAffiliateApi = { getAmazonMarketplace, getAmazonDestination, getAmazonListingMarketplace, isAmazonSource, buildAmazonSearch, normalizeAmazonUrl };
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { addAffiliateLink, ...amazonAffiliateApi };
+} else if (typeof window !== 'undefined') {
+  window.PriceEngineAmazon = amazonAffiliateApi;
+}

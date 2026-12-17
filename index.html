@@ -565,6 +565,8 @@
   <!-- Dark Mode Toggle -->
   <button class="dark-toggle" id="darkToggle" onclick="toggleDarkMode()" title="Toggle dark mode"><i class="fas fa-moon"></i></button>
 
+  <!-- Reuse the server's Amazon routing logic for direct and previously saved links. -->
+  <script src="/affiliateService.js?v=amazon-routing-20261217"></script>
   <script>
     var translations={
       en:{
@@ -738,7 +740,20 @@
 
     var NO_IMAGE='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMzAwIj48cmVjdCB3aWR0aD0iMzAwIiBoZWlnaHQ9IjMwMCIgZmlsbD0iI2YyZjJmNyIvPjx0ZXh0IHg9IjE1MCIgeT0iMTUwIiBmb250LWZhbWlseT0iQXJpYWwsc2Fucy1zZXJpZiIgZm9udC1zaXplPSIxNCIgZmlsbD0iIzhlOGU5MyIgdGV4dC1hbmNob3I9Im1pZGRsZSIgZHk9Ii4zZW0iPk5vIEltYWdlPC90ZXh0Pjwvc3ZnPg==';
 
-    function getRedirectUrl(url){ if(!url||url==='#')return'#'; return url; }
+    function getRedirectUrl(url){
+      if(!url||url==='#')return'#';
+      var amazon=window.PriceEngineAmazon&&window.PriceEngineAmazon.normalizeAmazonUrl(url);
+      return amazon?amazon.url:url;
+    }
+    function getAbsoluteProductUrl(url){ return new URL(getRedirectUrl(url),window.location.href).href; }
+    function amazonPriceNotice(product){
+      var url=product.product_url||product.url||'';
+      var amazon=window.PriceEngineAmazon&&window.PriceEngineAmazon.normalizeAmazonUrl(url);
+      if(!amazon)return'';
+      if(product.amazon_cross_market||amazon.crossMarketplace)return 'Source listing price; '+amazon.destination+' price may differ.';
+      if(product.amazon_search_fallback||amazon.searchFallback)return 'Amazon search results; confirm the product and price.';
+      return'';
+    }
 
     // Only display a valid provider price; exclude legacy simulated offers saved in the browser.
     function hasRealListedPrice(product){ return !!product && typeof product.price==='number' && Number.isFinite(product.price) && product.price>0 && !String(product.id||'').startsWith('demo_'); }
@@ -798,7 +813,7 @@
     function addRecentlyViewed(product){
       var rv=JSON.parse(localStorage.getItem('pe_recent')||'[]');
       rv=rv.filter(function(r){return r.url!==product.url;});
-      rv.unshift({id:product.id,title:product.title,price:product.price,currency:product.currency,image:product.image,url:product.url,source:product.source});
+      rv.unshift({id:product.id,title:product.title,price:product.price,currency:product.currency,image:product.image,url:product.url,source:product.source,amazon_cross_market:!!product.amazon_cross_market,amazon_search_fallback:!!product.amazon_search_fallback});
       if(rv.length>10)rv=rv.slice(0,10);
       localStorage.setItem('pe_recent',JSON.stringify(rv));
       renderRecentlyViewed();
@@ -810,10 +825,10 @@
       sec.style.display='block';
       var html='';
       for(var i=0;i<rv.length;i++){
-        var r=rv[i]; var cur=getCurrencySymbol(r.currency); var red=getRedirectUrl(r.url);
+        var r=rv[i]; var cur=getCurrencySymbol(r.currency); var red=getRedirectUrl(r.url); var notice=amazonPriceNotice(r);
         html+='<div class="rv-card" onclick="history.replaceState({},\'PriceEngine\',location.href);window.location.href=\''+red+'\'">'+
           '<img src="'+(r.image||NO_IMAGE)+'" onerror="this.src=\''+NO_IMAGE+'\'">'+
-          '<div class="rv-info"><div class="rv-price">'+cur+' '+r.price.toFixed(2)+'</div><div class="rv-name">'+r.title+'</div></div></div>';
+          '<div class="rv-info"><div class="rv-price">'+cur+' '+r.price.toFixed(2)+'</div>'+(notice?'<div class="amazon-price-note" style="font-size:.65rem;color:var(--muted)">'+notice+'</div>':'')+'<div class="rv-name">'+r.title+'</div></div></div>';
       }
       document.getElementById('rvScroll').innerHTML=html;
     }
@@ -973,7 +988,9 @@
         var price=p.price; var currency=getCurrencySymbol(p.currency);
         var priceDisplay=currency+' '+price.toFixed(2);
         var images=p.images&&p.images.length>0?p.images:[p.image||NO_IMAGE];
-        var title=p.title||'Unknown Product', source=p.source||'Unknown Store', url=p.product_url||'#';
+        var title=p.title||'Unknown Product', source=p.source||'Unknown Store', url=p.product_url||p.url||'#';
+        var amazonNotice=amazonPriceNotice(p);
+        var sharePriceDisplay=priceDisplay+(amazonNotice?' ('+amazonNotice+')':'');
         var ratingRow=p.rating?'<div class="rating-row"><span class="rating-stars"><i class="fas fa-star"></i> '+p.rating+'</span>'+(p.reviews?'<span class="rating-count">('+p.reviews+' reviews)</span>':'')+'</div>':'';
         var cardId='card_'+i+'_'+Date.now();
         var stockStatus=p.stock||'unknown';
@@ -986,7 +1003,7 @@
         var galleryDots=''; if(images.length>1) for(var gd=0;gd<images.length;gd++) galleryDots+='<div class="gallery-dot '+(gd===0?'active':'')+'" data-index="'+gd+'"></div>';
         var arrows=images.length>1?'<button class="gallery-arrow prev" onclick="event.stopPropagation();galleryPrev(\''+cardId+'\')"><i class="fas fa-chevron-left"></i></button><button class="gallery-arrow next" onclick="event.stopPropagation();galleryNext(\''+cardId+'\')"><i class="fas fa-chevron-right"></i></button>':'';
         var isFav=isGuestFav(p.id);
-        var productJson=JSON.stringify({id:p.id,title:title,price:price,currency:p.currency||'USD',image:p.image||NO_IMAGE,url:url,source:source}).replace(/"/g,'&quot;');
+        var productJson=JSON.stringify({id:p.id,title:title,price:price,currency:p.currency||'USD',image:p.image||NO_IMAGE,url:url,source:source,amazon_cross_market:!!p.amazon_cross_market,amazon_search_fallback:!!p.amazon_search_fallback}).replace(/"/g,'&quot;');
 
         var redirectUrl=getRedirectUrl(url);
         html+='<div class="product-card-link" id="'+cardId+'" data-url="'+url+'" data-redirect="'+redirectUrl+'" data-title="'+title.replace(/"/g,'&quot;')+'" data-source="'+source+'" onclick="trackProductClick(this);addRecentlyViewed('+productJson+');window.open(\''+redirectUrl+'\',\'_blank\')">'+
@@ -1001,14 +1018,15 @@
               '<div class="product-source">'+source+'</div>'+
               '<a href="'+redirectUrl+'" target="_blank" class="product-title" onclick="event.stopPropagation();trackProductClick(document.getElementById(\''+cardId+'\'));addRecentlyViewed('+productJson+');">'+title+'</a>'+
               '<div class="price-row"><span class="price-current">'+priceDisplay+'</span></div>'+
+              (amazonNotice?'<div class="amazon-price-note" style="font-size:.7rem;color:var(--muted);margin:0 0 6px;line-height:1.3">'+amazonNotice+'</div>':'')+
               ratingRow+
               '<div class="compare-wrap" onclick="event.stopPropagation()"><input type="checkbox" id="cmp_'+cardId+'" onchange="toggleCompare('+productJson+',this.checked)"><label for="cmp_'+cardId+'" data-i18n="compare">Compare</label></div>'+
               '<div class="action-row">'+
-                '<button class="action-btn whatsapp" onclick="event.stopPropagation();openShare(\''+url+'\',\''+title.replace(/'/g,"\\'")+'\',\''+priceDisplay+'\')"><i class="fab fa-whatsapp"></i> Share</button>'+
+                '<button class="action-btn whatsapp" onclick="event.stopPropagation();openShare(\''+url+'\',\''+title.replace(/'/g,"\\'")+'\',\''+sharePriceDisplay+'\')"><i class="fab fa-whatsapp"></i> Share</button>'+
                 '<button class="action-btn" onclick="event.stopPropagation();openPriceAlert(\''+title.replace(/'/g,"\\'")+'\','+price+',\''+url+'\')"><i class="fas fa-bell"></i> Alert</button>'+
                 '<button class="action-btn copy" onclick="event.stopPropagation();copyProductLink(\''+url+'\')"><i class="fas fa-link"></i> Copy</button>'+
               '</div>'+
-              '<a href="'+redirectUrl+'" target="_blank" class="btn-buy" onclick="event.stopPropagation();trackProductClick(document.getElementById(\''+cardId+'\'));addRecentlyViewed('+productJson+');"><span data-i18n="buyNow">Buy Now</span> <i class="fas fa-external-link-alt" style="font-size:.8rem;margin-left:6px;opacity:.7"></i></a>'+
+              '<a href="'+redirectUrl+'" target="_blank" class="btn-buy" onclick="event.stopPropagation();trackProductClick(document.getElementById(\''+cardId+'\'));addRecentlyViewed('+productJson+');">'+(amazonNotice?'<span>View on Amazon</span>':'<span data-i18n="buyNow">Buy Now</span>')+' <i class="fas fa-external-link-alt" style="font-size:.8rem;margin-left:6px;opacity:.7"></i></a>'+
             '</div>'+
           '</div>'+
         '</div>';
@@ -1031,10 +1049,10 @@
 
     /* ========== SHARE ========== */
     var currentShareUrl='', currentShareTitle='', currentSharePrice='';
-    function openShare(url,title,price){ var redirect=getRedirectUrl(url); currentShareUrl=redirect; currentShareTitle=title; currentSharePrice=price; document.getElementById('shareWA').href='https://wa.me/?text='+encodeURIComponent('Check out this deal on PriceEngine: '+title+' - '+price+' '+window.location.origin+redirect); document.getElementById('shareSMS').href='sms:?&body='+encodeURIComponent('Deal: '+title+' - '+price+' '+window.location.origin+redirect); document.getElementById('shareModal').classList.add('show'); }
+    function openShare(url,title,price){ var redirect=getAbsoluteProductUrl(url); currentShareUrl=redirect; currentShareTitle=title; currentSharePrice=price; document.getElementById('shareWA').href='https://wa.me/?text='+encodeURIComponent('Check out this deal on PriceEngine: '+title+' - '+price+' '+redirect); document.getElementById('shareSMS').href='sms:?&body='+encodeURIComponent('Deal: '+title+' - '+price+' '+redirect); document.getElementById('shareModal').classList.add('show'); }
     function closeShareModal(){ document.getElementById('shareModal').classList.remove('show'); }
     function copyShareLink(){ navigator.clipboard.writeText(currentShareUrl).then(function(){alert(t('linkCopied'));closeShareModal();}).catch(function(){alert(t('couldNotCopy'));}); }
-    function copyProductLink(url){ var redirect=window.location.origin+getRedirectUrl(url); navigator.clipboard.writeText(redirect).then(function(){alert(t('linkCopied'));}).catch(function(){alert(t('couldNotCopy'));}); }
+    function copyProductLink(url){ var redirect=getAbsoluteProductUrl(url); navigator.clipboard.writeText(redirect).then(function(){alert(t('linkCopied'));}).catch(function(){alert(t('couldNotCopy'));}); }
 
     /* ========== PRICE ALERT ========== */
     var alertProductUrl='';
@@ -1064,7 +1082,7 @@
       html+='</tr></thead><tbody>';
       html+='<tr><td>Image</td>'; for(var i=0;i<compareList.length;i++)html+='<td><img src="'+(compareList[i].image||NO_IMAGE)+'"></td>'; html+='</tr>';
       html+='<tr><td>Title</td>'; for(var i=0;i<compareList.length;i++)html+='<td>'+compareList[i].title+'</td>'; html+='</tr>';
-      html+='<tr><td>Price</td>'; for(var i=0;i<compareList.length;i++){ var cur=getCurrencySymbol(compareList[i].currency); html+='<td class="c-price">'+cur+' '+compareList[i].price.toFixed(2)+'</td>'; } html+='</tr>';
+      html+='<tr><td>Price</td>'; for(var i=0;i<compareList.length;i++){ var cur=getCurrencySymbol(compareList[i].currency); var notice=amazonPriceNotice(compareList[i]); html+='<td class="c-price">'+cur+' '+compareList[i].price.toFixed(2)+(notice?'<div class="amazon-price-note" style="font-size:.7rem;color:var(--muted)">'+notice+'</div>':'')+'</td>'; } html+='</tr>';
       html+='<tr><td>Store</td>'; for(var i=0;i<compareList.length;i++)html+='<td>'+compareList[i].source+'</td>'; html+='</tr>';
       html+='<tr><td>Link</td>'; for(var i=0;i<compareList.length;i++)html+='<td><a href="'+getRedirectUrl(compareList[i].url)+'" target="_blank" class="c-link"><span data-i18n="buyNow">Buy Now</span></a></td>'; html+='</tr>';
       html+='</tbody></table>';

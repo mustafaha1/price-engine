@@ -101,16 +101,17 @@ app.get('/out', (req, res) => {
       return res.redirect('/');
     }
     const hostname = destination.hostname.toLowerCase().replace(/^www\./, '');
-    // Preserve existing Amazon fallback behaviour, without matching fake hosts.
-    if ((hostname === 'amazon.com' || hostname.startsWith('amazon.')) &&
-        !destination.searchParams.has('tag')) {
-      destination.searchParams.set('tag', 'priceengine08-20');
-    }
+    const affiliate = require('./affiliateService');
     let finalUrl = destination.toString();
-    // Use the central affiliate service for genuine eBay URLs only.
-    // UK/DE item and search links use EPN-verified marketplace parameters.
+    // Legacy Amazon links use the same domain-based routing and tag replacement.
+    if (affiliate.getAmazonMarketplace(finalUrl)) {
+      const amazon = affiliate.normalizeAmazonUrl(finalUrl);
+      if (!amazon) return res.redirect('/');
+      finalUrl = amazon.url;
+    }
+    // Preserve the existing eBay redirect behavior.
     if (hostname === 'ebay.com' || hostname.startsWith('ebay.')) {
-      finalUrl = require('./affiliateService').addAffiliateLink({
+      finalUrl = affiliate.addAffiliateLink({
         source: 'eBay', product_url: finalUrl
       }).product_url;
     }
