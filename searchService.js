@@ -115,10 +115,11 @@ async function search(query, options) {
       if (i < aliProducts.length) products.push(aliProducts[i]);
     }
 
-    // If all failed, return demo results
+    // Only include listings with a real, positive price supplied by a retailer/feed.
+    products = products.filter(item => item && Number.isFinite(item.price) && item.price > 0);
     if (products.length === 0) {
-      console.log('[SEARCH] All sources failed — returning demo results');
-      return generateDemoResults(query, options);
+      console.log('[SEARCH] No retailer listings with valid prices — returning no results');
+      return [];
     }
 
     // Sort by price if requested
@@ -142,7 +143,7 @@ async function search(query, options) {
     return result;
   } catch (error) {
     console.error('Search service error:', error);
-    return generateDemoResults(query, options);
+    return [];
   }
 }
 
@@ -334,7 +335,7 @@ async function searchGoogleShopping(query, countryConfig, options, limit) {
 
       return affiliateService.addAffiliateLink(product);
     })
-    .filter(item => item && (item.price > 0 || !item.price));
+    .filter(item => item && Number.isFinite(item.price) && item.price > 0);
 }
 
 /* ========== EBAY BROWSE API (OAuth) ========== */
@@ -452,7 +453,7 @@ async function searchEbay(query, countryConfig, options, limit) {
       };
 
       return affiliateService.addAffiliateLink(product);
-    }).filter(item => item && (item.price > 0 || !item.price));
+    }).filter(item => item && Number.isFinite(item.price) && item.price > 0);
 
   } catch (error) {
     console.error('eBay search error:', error.message);
@@ -580,9 +581,8 @@ async function searchAliExpress(query, options, limit) {
 
     return items.map(function(item, index) {
       var title = item.product_title || 'AliExpress Product';
-      var priceStr = item.sale_price || item.target_sale_price || '0';
-      var price = parseFloat(priceStr) || 0;
-      var originalPrice = item.original_price || item.target_original_price || priceStr;
+      var priceStr = item.sale_price || item.target_sale_price;
+      var price = priceStr == null || priceStr === '' ? null : Number(priceStr);
       var currency = 'USD';
       var image = item.product_main_image_url || item.product_small_image_urls?.string?.[0] || null;
       var productUrl = item.product_detail_url || item.promotion_link || '#';
@@ -611,7 +611,7 @@ async function searchAliExpress(query, options, limit) {
         stock: 'in',
         position: index + 1
       };
-    }).filter(function(item) { return item.price > 0; });
+    }).filter(function(item) { return Number.isFinite(item.price) && item.price > 0; });
 
   } catch (error) {
     console.error('AliExpress search error:', error.message);
@@ -667,37 +667,6 @@ function extractDomain(url) {
   } catch (e) {
     return null;
   }
-}
-
-function generateDemoResults(query, options) {
-  var sources = ['Amazon', 'Walmart', 'Best Buy', 'Target', 'AliExpress'];
-  var results = [];
-  var count = Math.min(options.limit || 10, 20);
-
-  for (var i = 0; i < count; i++) {
-    var basePrice = 20 + Math.random() * 500;
-    if (options.minPrice) basePrice = Math.max(basePrice, options.minPrice);
-    if (options.maxPrice) basePrice = Math.min(basePrice, options.maxPrice);
-
-    var stocks = ['in', 'in', 'in', 'low', 'out', 'in'];
-    results.push({
-      id: 'demo_' + i,
-      title: query + ' - ' + sources[i % sources.length] + ' Option ' + (i + 1),
-      description: 'Compare prices for ' + query + '. Great deals available.',
-      price: Math.round(basePrice * 100) / 100,
-      currency: 'USD',
-      image: null,
-      images: [null],
-      product_url: 'https://www.google.com/search?q=' + encodeURIComponent(query),
-      source: sources[i % sources.length],
-      rating: 3 + Math.random() * 2,
-      reviews: Math.floor(Math.random() * 5000),
-      stock: stocks[i % stocks.length],
-      position: i + 1
-    });
-  }
-
-  return results;
 }
 
 async function searchByImage(imageUrl, options) {
