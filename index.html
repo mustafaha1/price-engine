@@ -139,6 +139,8 @@
     .filter-sticky { position:sticky; top:96px; z-index:99; background:var(--bg); padding:10px 16px; border-bottom:1px solid var(--border); }
     .filter-bar { display:flex; gap:8px; overflow-x:auto; -webkit-overflow-scrolling:touch; max-width:1400px; margin:0 auto; }
     .filter-bar::-webkit-scrollbar { display:none; }
+    .country-status { max-width:1400px; margin:6px auto 0; color:var(--text); font-size:.75rem; line-height:1.4; }
+    .country-status[hidden] { display:none; }
     .filter-bar > * { flex-shrink:1; min-width:0; }
     .filter-bar select,.filter-bar input { padding:8px 12px; border:1px solid var(--border); border-radius:8px; background:var(--card); color:var(--text); font-size:.85rem; outline:none; white-space:nowrap; }
 
@@ -466,14 +468,16 @@
       </select>
       <input type="number" id="minPrice" placeholder="Min" data-i18n-placeholder="minPrice" onchange="doSearch()">
       <input type="number" id="maxPrice" placeholder="Max" data-i18n-placeholder="maxPrice" onchange="doSearch()">
-      <span id="langIndicator" style="display:none;margin-left:6px;padding:2px 6px;background:var(--green);color:#fff;border-radius:4px;font-size:.7rem;font-weight:700;vertical-align:middle"></span><select id="countrySelect" onchange="localStorage.setItem('pe_country_manual','1');setPricePlaceholders();setLanguageFromCountry(this.value);doSearch();">
+      <span id="langIndicator" style="display:none;margin-left:6px;padding:2px 6px;background:var(--green);color:#fff;border-radius:4px;font-size:.7rem;font-weight:700;vertical-align:middle"></span><select id="countrySelect" aria-label="Shopping country" aria-describedby="countryStatus" onchange="handleCountrySelection();">
         <option value="US">US</option><option value="UK">UK</option><option value="CA">CA</option><option value="AU">AU</option>
         <option value="DE">DE</option><option value="FR">FR</option><option value="IT">IT</option><option value="ES">ES</option>
         <option value="NL">NL</option><option value="BR">BR</option><option value="IN">IN</option><option value="JP">JP</option>
         <option value="AE">UAE</option><option value="SA">SA</option><option value="SG">SG</option><option value="SE">SE</option>
         <option value="PL">PL</option><option value="MX">MX</option><option value="TR">TR</option>
+        <option value="AUTO">Auto-detect my country</option>
       </select>
     </div>
+    <p id="countryStatus" class="country-status" role="status" aria-live="polite" hidden></p>
     <div class="image-preview-area" id="imagePreviewArea">
       <img id="previewImg" src="" alt="">
       <div class="preview-text">
@@ -985,6 +989,7 @@
     /* ========== IMAGE SEARCH ========== */
     var uploadedImageUrl=null;
     function handleImageSelect(input){
+      if(!countryReady){input.value='';return;}
       var file=input.files[0]; if(!file)return;
       var reader=new FileReader();
       reader.onload=function(e){ document.getElementById('previewImg').src=e.target.result; document.getElementById('previewFilename').textContent=file.name; document.getElementById('imagePreviewArea').classList.add('show'); };
@@ -996,30 +1001,33 @@
         .catch(function(err){console.error('Upload failed:',err);});
     }
     function searchByImage(imageUrl){
+      if(!countryReady){countryPendingImage=imageUrl;return;}
       document.getElementById('heroSection').style.display='none'; document.querySelector('.stats-grid')?.style.setProperty('display','none'); document.getElementById('categoriesSection').style.display='none'; document.getElementById('searchInput').value='Analyzing photo...';
       var rd=document.getElementById('results'); rd.innerHTML='<div class="loading"><i class="fas fa-camera fa-2x" style="color:var(--green)"></i><p style="margin-top:15px;font-weight:600">Analyzing your photo...</p><p style="font-size:.85rem;color:var(--muted);margin-top:6px">Identifying the product with Google Lens</p></div>'; document.getElementById('stats').innerHTML='';
-      var sort=document.getElementById('sortSelect').value, country=document.getElementById('countrySelect').value;
+      var sort=document.getElementById('sortSelect').value, country=document.getElementById('countrySelect').value, revision=countryRevision;
       fetch('/api/search/by-image?imageUrl='+encodeURIComponent(imageUrl)+'&sort='+sort+'&country='+country+'&limit=60')
         .then(function(r){return r.json();})
-        .then(function(data){ if(!data.success){ rd.innerHTML='<div class="error"><i class="fas fa-exclamation-circle fa-2x"></i><p style="margin-top:12px;font-weight:600">'+data.message+'</p></div>'; document.getElementById('searchInput').value=''; return; } document.getElementById('searchInput').value=data.query; displayResults(data.results,data.count,data.query); })
-        .catch(function(err){ rd.innerHTML='<div class="error"><i class="fas fa-exclamation-circle fa-2x"></i><p>Photo search failed.</p></div>'; document.getElementById('searchInput').value=''; });
+        .then(function(data){ if(!countryReady||revision!==countryRevision)return; if(!data.success){ rd.innerHTML='<div class="error"><i class="fas fa-exclamation-circle fa-2x"></i><p style="margin-top:12px;font-weight:600">'+data.message+'</p></div>'; document.getElementById('searchInput').value=''; return; } document.getElementById('searchInput').value=data.query; displayResults(data.results,data.count,data.query); })
+        .catch(function(err){ if(!countryReady||revision!==countryRevision)return; rd.innerHTML='<div class="error"><i class="fas fa-exclamation-circle fa-2x"></i><p>Photo search failed.</p></div>'; document.getElementById('searchInput').value=''; });
     }
     function removeImage(){ uploadedImageUrl=null; document.getElementById('cameraInput').value=''; document.getElementById('imagePreviewArea').classList.remove('show'); document.getElementById('previewImg').src=''; }
 
     /* ========== SEARCH ========== */
     function doSearch(){
+      if(!countryReady)return;
       if(window.cancelPriceEngineVoice)window.cancelPriceEngineVoice();
       var q=document.getElementById('searchInput').value.trim(); if(!q)return;
       document.getElementById('heroSection').style.display='none'; document.querySelector('.stats-grid')?.style.setProperty('display','none');
-      var sort=document.getElementById('sortSelect').value, minP=document.getElementById('minPrice').value, maxP=document.getElementById('maxPrice').value, country=document.getElementById('countrySelect').value;
+      var sort=document.getElementById('sortSelect').value, minP=document.getElementById('minPrice').value, maxP=document.getElementById('maxPrice').value, country=document.getElementById('countrySelect').value, revision=countryRevision;
       var rd=document.getElementById('results'); rd.innerHTML='<div class="loading"><i class="fas fa-spinner fa-spin fa-2x"></i><p style="margin-top:15px">Searching...</p></div>'; document.getElementById('stats').innerHTML='';
       var url='/api/search?q='+encodeURIComponent(q)+'&sort='+sort+'&country='+country+'&limit=60'; if(minP)url+='&minPrice='+minP; if(maxP)url+='&maxPrice='+maxP;
       fetch(url).then(function(r){return r.json();}).then(function(data){
+        if(!countryReady||revision!==countryRevision)return;
         if(!data.success){ rd.innerHTML='<div class="error"><i class="fas fa-exclamation-circle"></i><p>'+data.message+'</p></div>'; return; }
         allSearchResults=(data.results||[]).filter(hasRealListedPrice); currentSearchQuery=q; activeStoreFilter=null; visibleCount=ITEMS_PER_PAGE;
         renderVisible(); buildStoreFilters(allSearchResults); initGalleries(); fetchAndShowViews();
         document.getElementById('categoryCarousel').style.display='flex'; document.getElementById('carouselDots').style.display='flex';
-      }).catch(function(err){ rd.innerHTML='<div class="error"><i class="fas fa-exclamation-circle"></i><p>'+t('searchFailed')+'</p></div>'; });
+      }).catch(function(err){ if(!countryReady||revision!==countryRevision)return; rd.innerHTML='<div class="error"><i class="fas fa-exclamation-circle"></i><p>'+t('searchFailed')+'</p></div>'; });
     }
 
     /* ========== CATEGORIES ========== */
@@ -1259,114 +1267,157 @@
     /* ========== DISPLAY RESULTS ========== */
     function displayResults(products,count,query){ allSearchResults=(products||[]).filter(hasRealListedPrice); currentSearchQuery=query; activeStoreFilter=null; visibleCount=ITEMS_PER_PAGE; renderVisible(); buildStoreFilters(allSearchResults); initGalleries(); fetchAndShowViews(); }
 
-    /* ========== GEOLOCATION / AUTO-CURRENCY ========== */
-    // Map ip-api country codes to our dropdown values
-    var GEO_COUNTRY_MAP = {
-      'US':'US','GB':'UK','CA':'CA','AU':'AU','DE':'DE','FR':'FR',
-      'IT':'IT','ES':'ES','NL':'NL','BR':'BR','IN':'IN','JP':'JP',
-      'AE':'AE','SA':'SA','SG':'SG','SE':'SE','PL':'PL','MX':'MX','TR':'TR',
-      'IE':'UK','AT':'DE','BE':'FR','CH':'DE','PT':'ES','GR':'DE','LU':'DE',
-      'DK':'DE','NO':'DE','FI':'DE',
-      'CZ':'DE','HU':'DE','SK':'DE','SI':'DE','HR':'DE','RO':'DE',
-      'BG':'DE','LT':'DE','LV':'DE','EE':'DE','MT':'DE','CY':'DE',
-      'AR':'BR','CL':'BR','CO':'BR','PE':'BR','UY':'BR','VE':'BR',
-      'ZA':'UK','NG':'UK','KE':'UK','GH':'UK','UG':'UK','TZ':'UK','RW':'UK',
-      'MY':'AU','TH':'JP','PH':'JP','ID':'JP','VN':'JP','KR':'JP','TW':'JP','HK':'JP','NZ':'AU',
-      'CN':'JP','RU':'DE','UA':'DE','IL':'DE',
-      'QA':'UK','KW':'UK','BH':'UK','OM':'UK','JO':'UK','EG':'UK',
-      'PK':'IN','BD':'IN','LK':'IN','NP':'IN','MM':'IN'
-    };
-
+    /* ========== COUNTRY DETECTION / LOCAL MARKET ========== */
     var CURRENCY_SYMBOLS = {
       'US':'$','UK':'£','CA':'CA$','AU':'A$','DE':'€','FR':'€',
       'IT':'€','ES':'€','NL':'€','BR':'R$','IN':'₹','JP':'¥',
       'AE':'AED','SA':'SAR','SG':'S$','SE':'kr','PL':'zł','MX':'MX$','TR':'₺'
     };
+    var COUNTRY_NAMES = {
+      'US':'United States','UK':'United Kingdom','CA':'Canada','AU':'Australia',
+      'DE':'Germany','FR':'France','IT':'Italy','ES':'Spain','NL':'Netherlands',
+      'BR':'Brazil','IN':'India','JP':'Japan','AE':'United Arab Emirates',
+      'SA':'Saudi Arabia','SG':'Singapore','SE':'Sweden','PL':'Poland',
+      'MX':'Mexico','TR':'Turkey'
+    };
+    var countryReady=false, countryPendingImage=null, countryRevision=0;
+    var COUNTRY_PREF='pe_country_override_v2';
 
-    function setPricePlaceholders() {
-      var country = document.getElementById('countrySelect').value;
-      var sym = CURRENCY_SYMBOLS[country] || '$';
-      document.getElementById('minPrice').placeholder = 'Min ' + sym;
-      document.getElementById('maxPrice').placeholder = 'Max ' + sym;
+    function supportedMarket(code){
+      if(typeof code!=='string')return null;
+      code=code.toUpperCase();
+      if(code==='GB')code='UK';
+      return Object.prototype.hasOwnProperty.call(CURRENCY_SYMBOLS,code)?code:null;
     }
-
-    function showGeoToast(message) {
-      var toast = document.createElement('div');
-      toast.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1B1F3B;color:#fff;padding:10px 20px;border-radius:8px;font-size:.85rem;z-index:9999;box-shadow:0 4px 12px rgba(0,0,0,.3);animation:fadeInUp .3s ease;';
-      toast.innerHTML = '<i class="fas fa-map-marker-alt" style="color:var(--green);margin-right:6px;"></i>' + message;
-      document.body.appendChild(toast);
-      setTimeout(function(){ toast.style.opacity='0'; toast.style.transition='opacity .5s'; setTimeout(function(){toast.remove();},500); }, 3500);
+    function storedCountry(){
+      try{return supportedMarket(localStorage.getItem(COUNTRY_PREF));}catch(e){return null;}
     }
-
-    function detectUserLocation(callback) {
-      // Check if user already manually selected a country
-      var saved = localStorage.getItem('pe_country_manual');
-      if (saved) { setPricePlaceholders(); if(callback) callback(); return; }
-
-      // Try to get from previous auto-detection
-      var autoCountry = localStorage.getItem('pe_country_auto');
-      if (autoCountry) {
-        var sel = document.getElementById('countrySelect');
-        for (var i=0;i<sel.options.length;i++){
-          if(sel.options[i].value===autoCountry){ sel.value=autoCountry; break; }
-        }
-        setPricePlaceholders();
-        if(callback) callback();
-        return;
-      }
-
-      // Helper: apply detected country
-      function applyCountry(mapped, source) {
-        if(!mapped) return false;
-        var sel = document.getElementById('countrySelect');
-        var found = false;
-        for(var i=0;i<sel.options.length;i++){
-          if(sel.options[i].value===mapped){ sel.value=mapped; found=true; break; }
-        }
-        if(found){
-          localStorage.setItem('pe_country_auto', mapped);
-          setPricePlaceholders();
-          var sym = CURRENCY_SYMBOLS[mapped] || '$';
-          var countryNames = {'US':'United States','UK':'United Kingdom','CA':'Canada','AU':'Australia','DE':'Germany','FR':'France','IT':'Italy','ES':'Spain','NL':'Netherlands','BR':'Brazil','IN':'India','JP':'Japan','AE':'UAE','SA':'Saudi Arabia','SG':'Singapore','SE':'Sweden','PL':'Poland','MX':'Mexico','TR':'Turkey'};
-          showGeoToast('Showing prices in ' + sym + ' for ' + (countryNames[mapped]||mapped));
-          return true;
-        }
-        return false;
-      }
-
-      // Detect from browser language (instant, no API call needed)
-      var lang = (navigator.language || navigator.userLanguage || 'en-US').toUpperCase();
-      var langMap = {
-        'EN-GB':'UK','EN-US':'US','EN-CA':'CA','EN-AU':'AU','EN-IE':'UK','EN-NZ':'AU','EN-SG':'SG',
-        'DE-DE':'DE','DE-AT':'DE','DE-CH':'DE',
-        'FR-FR':'FR','FR-CA':'CA','FR-BE':'FR','FR-CH':'FR',
-        'IT-IT':'IT','IT-CH':'IT',
-        'ES-ES':'ES','ES-MX':'MX','ES-AR':'BR','ES-CO':'BR','ES-PE':'BR','ES-CL':'BR',
-        'NL-NL':'NL','NL-BE':'NL',
-        'PT-BR':'BR','PT-PT':'ES',
-        'JA-JP':'JP',
-        'HI-IN':'IN','BN-IN':'IN','TA-IN':'IN','TE-IN':'IN','MR-IN':'IN','GU-IN':'IN','KN-IN':'IN','ML-IN':'IN','PA-IN':'IN','UR-IN':'IN',
-        'SV-SE':'SE','NB-NO':'SE','DA-DK':'SE','FI-FI':'SE',
-        'PL-PL':'PL','CS-CZ':'PL','HU-HU':'PL','RO-RO':'PL','BG-BG':'PL','HR-HR':'PL','SK-SK':'PL','SL-SI':'PL','LT-LT':'PL','LV-LV':'PL','ET-EE':'PL',
-        'EL-GR':'PL',
-        'RU-RU':'PL','UK-UA':'PL','BE-BY':'PL',
-        'TR-TR':'TR','AZ-AZ':'TR','KK-KZ':'TR','UZ-UZ':'TR','KY-KG':'TR','TK-TM':'TR','TUD-TR':'TR',
-        'KO-KR':'JP','ZH-CN':'JP','ZH-TW':'JP','ZH-HK':'JP','ZH-SG':'SG','TH-TH':'JP','VI-VN':'JP','MS-MY':'SG','ID-ID':'JP','TL-PH':'JP',
-        'AR-SA':'SA','AR-AE':'AE','AR-QA':'SA','AR-KW':'SA','AR-BH':'SA','AR-OM':'SA','AR-JO':'SA','AR-EG':'SA','AR-LY':'SA','AR-TN':'SA','AR-DZ':'SA','AR-MA':'SA','AR-IQ':'SA','AR-YE':'SA','AR-SD':'SA','AR-SO':'SA',
-        'HE-IL':'PL','FA-IR':'SA','UR-PK':'IN','BN-BD':'IN','SI-LK':'IN','NE-NP':'IN',
-        'ZU-ZA':'UK','AF-ZA':'UK','SW-KE':'UK','SW-TZ':'UK','RW-RW':'UK','HA-NG':'UK','YO-NG':'UK','AM-ET':'UK'
+    function saveCountry(code){
+      try{
+        if(code)localStorage.setItem(COUNTRY_PREF,code);
+        else localStorage.removeItem(COUNTRY_PREF);
+        // The old value stored only a flag, not the chosen country.
+        localStorage.removeItem('pe_country_manual');
+        localStorage.removeItem('pe_country_auto');
+      }catch(e){}
+    }
+    function setPricePlaceholders(){
+      var country=document.getElementById('countrySelect').value;
+      var sym=CURRENCY_SYMBOLS[country]||'$';
+      document.getElementById('minPrice').placeholder='Min '+sym;
+      document.getElementById('maxPrice').placeholder='Max '+sym;
+    }
+    function countryMessage(message){
+      var el=document.getElementById('countryStatus');
+      el.textContent=message||'';
+      el.hidden=!message;
+    }
+    function setCountryLoading(loading){
+      if(loading)countryRevision++;
+      countryReady=!loading;
+      document.getElementById('countrySelect').disabled=loading;
+      document.querySelector('.nav-search .search-btn').disabled=loading;
+      document.querySelector('.nav-search .btn-camera').disabled=loading;
+      if(loading)countryMessage('Detecting your shopping country…');
+    }
+    // Fallback only when IP country is unavailable. Never infer another market
+    // from an unsupported country returned by the server.
+    function estimateCountry(){
+      var zones={
+        'Europe/London':'GB','Europe/Berlin':'DE','Europe/Paris':'FR',
+        'Europe/Rome':'IT','Europe/Madrid':'ES','Europe/Amsterdam':'NL',
+        'Europe/Stockholm':'SE','Europe/Warsaw':'PL','Europe/Istanbul':'TR',
+        'America/New_York':'US','America/Chicago':'US','America/Denver':'US',
+        'America/Los_Angeles':'US','America/Phoenix':'US','America/Anchorage':'US',
+        'Pacific/Honolulu':'US','America/Toronto':'CA','America/Vancouver':'CA',
+        'America/Edmonton':'CA','America/Winnipeg':'CA','America/Halifax':'CA',
+        'America/St_Johns':'CA','America/Regina':'CA','America/Moncton':'CA',
+        'Australia/Sydney':'AU','Australia/Melbourne':'AU','Australia/Perth':'AU',
+        'Australia/Brisbane':'AU','Australia/Adelaide':'AU','Australia/Hobart':'AU',
+        'Australia/Darwin':'AU','America/Sao_Paulo':'BR','America/Mexico_City':'MX',
+        'Asia/Kolkata':'IN','Asia/Calcutta':'IN','Asia/Tokyo':'JP',
+        'Asia/Dubai':'AE','Asia/Riyadh':'SA','Asia/Singapore':'SG'
       };
-      var mapped = langMap[lang];
-      if(!mapped && lang.indexOf('-')>-1){
-        mapped = GEO_COUNTRY_MAP[lang.split('-')[1]];
+      try{
+        var tz=Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if(Object.prototype.hasOwnProperty.call(zones,tz))return supportedMarket(zones[tz]);
+      }catch(e){}
+      var lang=navigator.language||navigator.userLanguage||'';
+      try{
+        if(typeof Intl.Locale==='function'){
+          var region=new Intl.Locale(lang).region;
+          return supportedMarket(region);
+        }
+      }catch(e){}
+      var match=lang.match(/-([A-Z]{2})(?:-|$)/);
+      return match?supportedMarket(match[1]):null;
+    }
+    function applyShoppingCountry(code,mode,message){
+      var sel=document.getElementById('countrySelect');
+      sel.value=code;
+      // Keep existing automatic interface language (manual choices still localise).
+      if(mode==='manual')setLanguageFromCountry(code);
+      setPricePlaceholders();
+      sel.title=mode==='manual'?'Manual market. Select Auto-detect my country to reset.':'Automatic market selection';
+      countryMessage(message);
+      setCountryLoading(false);
+    }
+    async function detectUserLocation(){
+      setCountryLoading(true);
+      var manual=storedCountry();
+      if(manual){applyShoppingCountry(manual,'manual','');return;}
+      saveCountry(null);
+      var detected=null, timeout=null, controller=null;
+      try{
+        controller=typeof AbortController==='function'?new AbortController():null;
+        var request=fetch('/api/location-country',{
+          cache:'no-store',credentials:'same-origin',signal:controller?controller.signal:undefined
+        }).then(function(response){if(!response.ok)throw new Error('Country unavailable');return response.json();});
+        var deadline=new Promise(function(resolve){
+          timeout=setTimeout(function(){if(controller)controller.abort();resolve(null);},1800);
+        });
+        var data=await Promise.race([request,deadline]);
+        if(data&&typeof data.country==='string'&&/^[A-Z]{2}$/.test(data.country))detected=data.country;
+      }catch(e){}finally{clearTimeout(timeout);}
+      var market=supportedMarket(detected);
+      if(market){
+        applyShoppingCountry(market,'auto','');
+      }else if(detected){
+        applyShoppingCountry('US','fallback','Your country ('+detected+') is not a supported shopping market yet. Showing US offers; select another market if preferred.');
+      }else{
+        var estimate=estimateCountry();
+        applyShoppingCountry(estimate||'US','fallback',estimate?
+          'Location unavailable. Showing '+COUNTRY_NAMES[estimate]+' offers based on your device settings; change country if needed.':
+          'Location unavailable. Showing US offers; select your shopping country if needed.');
       }
-      applyCountry(mapped || 'US', 'language');
-      if(callback) callback();
+    }
+    function resumeCountrySearch(){
+      if(countryPendingImage){var url=countryPendingImage;countryPendingImage=null;searchByImage(url);}
+      else doSearch();
+    }
+    async function handleCountrySelection(){
+      if(!countryReady)return;
+      var val=document.getElementById('countrySelect').value;
+      countryRevision++;
+      // A price range entered in one currency must not carry silently to another.
+      document.getElementById('minPrice').value='';
+      document.getElementById('maxPrice').value='';
+      if(val==='AUTO'){
+        saveCountry(null);
+        await detectUserLocation();
+      }else{
+        val=supportedMarket(val);
+        if(!val)return;
+        saveCountry(val);
+        applyShoppingCountry(val,'manual','');
+      }
+      resumeCountrySearch();
     }
 
     /* ========== INIT ========== */
-    window.addEventListener('DOMContentLoaded',function(){
-      detectUserLocation(function(){
+    window.addEventListener('DOMContentLoaded',async function(){
+      await detectUserLocation();
+      {
         // Only start search AFTER country is detected
         buildCarouselDots(); 
         document.getElementById('categoryCarousel').style.display='flex'; 
@@ -1374,9 +1425,10 @@
         updateCategoryIndicator(); 
         renderRecentlyViewed();
         var cat=TRENDING_CATEGORIES[currentCategoryIndex]; 
-        document.getElementById('searchInput').value=cat.query; 
-        doSearch();
-      });
+        var initialInput=document.getElementById('searchInput');
+        if(!initialInput.value.trim())initialInput.value=cat.query;
+        resumeCountrySearch();
+      }
     });
   </script>
   <footer style="background:#1B1F3B;color:#fff;padding:40px 20px;text-align:center;margin-top:40px">

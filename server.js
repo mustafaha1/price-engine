@@ -2,6 +2,13 @@ const express = require('express');
 const helmet = require('helmet');
 const cors = require('cors');
 const path = require('path');
+const { isIP } = require('node:net');
+let countryGeo = null;
+try {
+  countryGeo = require('geoip-country');
+} catch (_) {
+  console.warn('Country lookup database unavailable; device fallback enabled.');
+}
 require('dotenv').config();
 
 const rateLimit = require('express-rate-limit');
@@ -75,6 +82,25 @@ app.use(['/private-analytics-dashboard.html', '/privateAnalytics.js'],
 app.get('/api/private-visitor/config', (req,res)=>{res.set('Cache-Control','no-store');res.json({enabled:analytics.visitorEnabled()});});
 app.post('/api/private-visitor/event', analytics.visitorEvent);
 app.get('/', (req, res, next) => { analytics.count('page_view'); next(); });
+// Use the existing Express proxy-aware client IP. Do not accept an arbitrary
+// IP supplied in a query/body, log the IP here, or contact a remote lookup API.
+app.get('/api/location-country', (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Cross-Origin-Resource-Policy', 'same-origin');
+  res.removeHeader('Access-Control-Allow-Origin');
+  let country = null;
+  try {
+    const ip = req.ip;
+    if (countryGeo && typeof ip === 'string' && isIP(ip)) {
+      const result = countryGeo.lookup(ip);
+      const code = result && result.country;
+      if (typeof code === 'string' && /^[A-Z]{2}$/.test(code)) country = code;
+    }
+  } catch (_) { /* Country failure must not affect search availability. */ }
+  res.json({ country });
+});
+// Keep bundled lookup data and server dependencies out of static serving.
+app.use('/node_modules', (req, res) => res.sendStatus(404));
 app.use(express.static(__dirname));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
