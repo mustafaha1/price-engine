@@ -70,11 +70,27 @@
     /* Search in navbar */
     .nav-search { flex:1; display:flex; max-width:700px; }
     .nav-search .search-box { display:flex; flex:1; background:#fff; border-radius:8px; overflow:hidden; align-items:center; height:42px; }
-    .nav-search .search-box input { flex:1; padding:0 14px; border:none; background:transparent; color:#111; font-size:.95rem; outline:none; }
+    .nav-search .search-box input { flex:1; min-width:0; padding:0 14px; border:none; background:transparent; color:#111; font-size:.95rem; outline:none; }
     .nav-search .search-box input::placeholder { color:#6b7280; }
     .nav-search .btn-camera { padding:0 12px; background:transparent; color:#6b7280; border:none; font-size:1.1rem; cursor:pointer; display:flex; align-items:center; height:100%; border-left:1px solid #ddd; }
     .nav-search .search-box button.search-btn { padding:0 16px; background:var(--green); color:#fff; border:none; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:4px; height:100%; font-size:.95rem; }
     .nav-search .search-box button.search-btn:hover { background:var(--green-dark); }
+    .nav-search, .nav-search .search-box { min-width:0; }
+    .nav-search .search-box button { flex-shrink:0; }
+    .nav-search .btn-mic { width:44px; height:100%; display:flex; align-items:center; justify-content:center; background:#fff; color:#6b7280; border:0; border-left:1px solid #ddd; font-size:1.05rem; cursor:pointer; }
+    .nav-search .btn-mic[aria-pressed="true"] { background:#dcfce7; color:#166534; }
+    .nav-search .search-box button:focus-visible { outline:2px solid #166534; outline-offset:-3px; }
+    .voice-panel { position:absolute; top:calc(100% + 6px); right:0; width:min(320px,100%); background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:10px; padding:12px; box-shadow:0 8px 24px rgba(0,0,0,.2); z-index:110; font-size:.85rem; line-height:1.5; }
+    .voice-panel[hidden], .voice-panel button[hidden] { display:none; }
+    .voice-panel .voice-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+    .voice-panel button { font:inherit; font-weight:600; color:var(--text); background:var(--bg); padding:8px 12px; border:1px solid var(--border); border-radius:6px; cursor:pointer; }
+    .voice-panel #voiceStart { color:#fff; background:#166534; border-color:#166534; }
+    .voice-panel a { color:var(--text); text-decoration:underline; }
+    @media(max-width:480px) {
+      .nav-search .search-box input { padding:0 8px; }
+      .nav-search .btn-camera { padding:0; width:42px; justify-content:center; }
+      .nav-search .search-box button.search-btn { padding:0; width:44px; justify-content:center; }
+    }
 
     .nav-actions { display:flex; align-items:center; gap:16px; }
     .nav-actions a { color:#fff; text-decoration:none; font-size:.85rem; font-weight:500; display:flex; flex-direction:column; align-items:center; gap:2px; white-space:nowrap; }
@@ -394,9 +410,18 @@
         <div class="search-box">
           <input type="text" id="searchInput" placeholder="Search products..." data-i18n-placeholder="searchPlaceholder" onkeydown="if(event.key==='Enter'){hideSuggestions();doSearch();}" oninput="handleInput(this.value)" onfocus="handleInput(this.value)" autocomplete="off">
           <input type="file" id="cameraInput" accept="image/*" style="display:none" onchange="handleImageSelect(this)">
-          <button class="btn-camera" onclick="document.getElementById('cameraInput').click()" title="Image search"><i class="fas fa-camera"></i></button>
+          <button class="btn-camera" onclick="if(window.cancelPriceEngineVoice)window.cancelPriceEngineVoice();document.getElementById('cameraInput').click()" title="Image search"><i class="fas fa-camera"></i></button>
+          <button class="btn-mic" id="voiceSearchButton" type="button" title="Voice search" aria-label="Voice search" aria-pressed="false" aria-expanded="false" aria-controls="voicePanel"><i class="fas fa-microphone" aria-hidden="true"></i></button>
           <button class="search-btn" onclick="hideSuggestions();doSearch()"><i class="fas fa-search"></i></button>
           <div class="suggestions-box" id="suggestionsBox"></div>
+        </div>
+        <div class="voice-panel" id="voicePanel" hidden>
+          <p id="voiceStatus" role="status" aria-live="polite"></p>
+          <a id="voicePrivacy" href="/privacy.html#voice-search">Voice search privacy</a>
+          <div class="voice-actions">
+            <button id="voiceStart" type="button">Start microphone</button>
+            <button id="voiceClose" type="button">Cancel</button>
+          </div>
         </div>
       </div>
       <div class="nav-actions" id="desktopNav">
@@ -851,6 +876,112 @@
     function hideSuggestions(){ document.getElementById('suggestionsBox').classList.remove('show'); }
     document.addEventListener('click',function(e){ if(!e.target.closest('.search-box'))hideSuggestions(); });
 
+    /* ========== VOICE SEARCH ========== */
+    (function(){
+      var mic=document.getElementById('voiceSearchButton');
+      var panel=document.getElementById('voicePanel');
+      var status=document.getElementById('voiceStatus');
+      var start=document.getElementById('voiceStart');
+      var close=document.getElementById('voiceClose');
+      var privacy=document.getElementById('voicePrivacy');
+      var input=document.getElementById('searchInput');
+      var recognition=null, timer=null, approved=false;
+      function display(message,canStart,showPrivacy,closeLabel){
+        status.textContent=message;
+        panel.hidden=false;
+        start.hidden=!canStart;
+        privacy.hidden=!showPrivacy;
+        close.textContent=closeLabel||'Close';
+        mic.setAttribute('aria-expanded','true');
+      }
+      function reset(){
+        clearTimeout(timer); timer=null;
+        mic.setAttribute('aria-pressed','false');
+        mic.querySelector('i').className='fas fa-microphone';
+      }
+      function cancel(){
+        var previous=recognition;
+        recognition=null;
+        reset();
+        if(previous){try{previous.abort();}catch(e){}}
+        panel.hidden=true;
+        mic.setAttribute('aria-expanded','false');
+      }
+      function finish(r,message){
+        if(recognition!==r)return;
+        recognition=null;
+        reset();
+        try{r.abort();}catch(e){}
+        display(message,false,false,'Close');
+      }
+      function unsupported(){
+        display('Voice search is not available in this browser. Try the microphone on your keyboard, or type your search.',false,false,'Close');
+      }
+      function begin(){
+        var Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+        if(!Speech||!window.isSecureContext){unsupported();return;}
+        var r;
+        try{r=new Speech();}catch(e){unsupported();return;}
+        recognition=r;
+        r.lang=navigator.language||'en-GB';
+        r.continuous=false;
+        r.interimResults=false;
+        r.maxAlternatives=1;
+        hideSuggestions();
+        stopAutoRotate();
+        mic.setAttribute('aria-pressed','true');
+        mic.querySelector('i').className='fas fa-stop';
+        display('Waiting for microphone permission…',false,false,'Cancel');
+        start.hidden=true;
+        r.onstart=function(){
+          if(recognition===r)display('Listening… say the product name.',false,false,'Cancel');
+        };
+        r.onresult=function(e){
+          if(recognition!==r)return;
+          var text='';
+          for(var i=e.resultIndex;i<e.results.length;i++){
+            if(e.results[i].isFinal)text+=(text?' ':'')+e.results[i][0].transcript;
+          }
+          text=text.trim();
+          if(!text)return;
+          input.value=text.slice(0,500);
+          finish(r,'Ready to search. Check the text, then tap the green search button.');
+        };
+        r.onerror=function(e){
+          var messages={
+            'not-allowed':'Microphone access was denied. Allow it in your browser settings or type your search.',
+            'service-not-allowed':'Voice recognition is unavailable. Try typing or keyboard dictation.',
+            'audio-capture':'No microphone was found. Check your device settings or type your search.',
+            'no-speech':'No speech was detected. Tap the microphone to try again.',
+            'network':'Voice recognition is temporarily unavailable. Try typing your search.',
+            'language-not-supported':'Your browser does not support this voice language. Try keyboard dictation or typing.'
+          };
+          finish(r,messages[e.error]||'Voice search stopped. Tap the microphone to try again or type your search.');
+        };
+        r.onend=function(){finish(r,'No speech was recognised. Tap the microphone to try again.');};
+        timer=setTimeout(function(){finish(r,'Voice search timed out. Tap the microphone to try again.');},30000);
+        try{r.start();}catch(e){finish(r,'Could not start the microphone. Try typing your search.');}
+      }
+      mic.addEventListener('click',function(){
+        if(recognition){cancel();return;}
+        if(!window.isSecureContext||!(window.SpeechRecognition||window.webkitSpeechRecognition)){hideSuggestions();unsupported();return;}
+        if(approved){begin();return;}
+        hideSuggestions();
+        display('Your browser may send your voice to its speech recognition service. PriceEngine does not receive or store audio. Only the confirmed search text is submitted to PriceEngine.',true,true,'Cancel');
+        start.focus();
+      });
+      start.addEventListener('click',function(){approved=true;begin();});
+      close.addEventListener('click',function(){cancel();mic.focus();});
+      input.addEventListener('input',cancel);
+      input.addEventListener('focus',cancel);
+      document.addEventListener('pointerdown',function(e){if(!panel.hidden&&!panel.contains(e.target)&&!mic.contains(e.target))cancel();});
+      document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!panel.hidden){cancel();mic.focus();}});
+      window.addEventListener('pagehide',cancel);
+      document.addEventListener('visibilitychange',function(){if(document.hidden)cancel();});
+      // Keep voice input out of the normal search pipeline until manually submitted.
+      window.cancelPriceEngineVoice=cancel;
+    })();
+
     /* ========== IMAGE SEARCH ========== */
     var uploadedImageUrl=null;
     function handleImageSelect(input){
@@ -877,6 +1008,7 @@
 
     /* ========== SEARCH ========== */
     function doSearch(){
+      if(window.cancelPriceEngineVoice)window.cancelPriceEngineVoice();
       var q=document.getElementById('searchInput').value.trim(); if(!q)return;
       document.getElementById('heroSection').style.display='none'; document.querySelector('.stats-grid')?.style.setProperty('display','none');
       var sort=document.getElementById('sortSelect').value, minP=document.getElementById('minPrice').value, maxP=document.getElementById('maxPrice').value, country=document.getElementById('countrySelect').value;
