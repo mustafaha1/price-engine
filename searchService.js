@@ -328,6 +328,8 @@ async function searchGoogleShopping(query, countryConfig, options, limit) {
       if (amazonListing && affiliateService.isAmazonSource(item.source)) {
         product.amazon_listing_marketplace = affiliateService.getAmazonListingMarketplace(countryConfig.gl, item.source);
       }
+      var merchantIcon = item.source ? safeMerchantIcon(item.source_icon) : null;
+      if (merchantIcon) product.source_icon = merchantIcon;
       var taggedProduct = affiliateService.addAffiliateLink(product, countryConfig.gl);
       if (amazonListing) {
         if (!taggedProduct.amazon_destination) return null;
@@ -661,6 +663,32 @@ function extractCurrency(priceStr, country) {
   if (value.includes('¥') || value.includes('￥') || /\bJPY\b/.test(value)) return 'JPY';
   if (value.includes('₹') || /\bINR\b/.test(value)) return 'INR';
   return 'USD';
+}
+
+// Use only trusted image patterns returned in Google Shopping's existing source_icon field.
+// In particular, never expose an API key, an arbitrary URL or non-image data.
+function safeMerchantIcon(value) {
+  if (typeof value !== 'string' || value.length > 24000) return null;
+  try {
+    var u = new URL(value);
+    if (u.protocol !== 'https:' || u.username || u.password || u.port || u.hash) return null;
+    if (u.hostname === 'serpapi.com' && !u.search) {
+      if (/^\/searches\/[a-f0-9]{24}\/images\/[a-f0-9]{32,256}\.(?:png|webp|jpe?g|gif)$/i.test(u.pathname)) return u.href;
+      var match = u.pathname.match(/^\/images\/i\/([A-Za-z0-9_-]{16,22000})\.png$/);
+      if (match) {
+        var png = Buffer.from(match[1], 'base64url');
+        if (png.length < 33 || png.length > 16384 || png.subarray(0,8).toString('hex') !== '89504e470d0a1a0a' ||
+            png.readUInt32BE(8) !== 13 || png.subarray(12,16).toString('ascii') !== 'IHDR') return null;
+        var w = png.readUInt32BE(16), h = png.readUInt32BE(20);
+        if (!w || !h || w > 256 || h > 256) return null;
+        return 'data:image/png;base64,' + png.toString('base64');
+      }
+    }
+    if (/^encrypted-tbn[0-3]\.gstatic\.com$/.test(u.hostname) && u.pathname === '/favicon-tbn' &&
+        [...u.searchParams.keys()].length === 1 &&
+        /^tbn:[A-Za-z0-9_-]{8,300}$/.test(u.searchParams.get('q') || '')) return u.href;
+  } catch (e) {}
+  return null;
 }
 
 function extractDomain(url) {
