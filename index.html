@@ -82,6 +82,7 @@
     .nav-search .search-box button:focus-visible { outline:2px solid #166534; outline-offset:-3px; }
     .voice-panel { position:absolute; top:calc(100% + 6px); right:0; width:min(320px,100%); background:var(--card); color:var(--text); border:1px solid var(--border); border-radius:10px; padding:12px; box-shadow:0 8px 24px rgba(0,0,0,.2); z-index:110; font-size:.85rem; line-height:1.5; }
     .voice-panel[hidden], .voice-panel button[hidden] { display:none; }
+    .voice-panel #voiceTranscript { overflow-wrap:anywhere; font-size:.95rem; font-weight:600; margin-top:8px; padding:8px; background:var(--bg); border-radius:6px; }
     .voice-panel .voice-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
     .voice-panel button { font:inherit; font-weight:600; color:var(--text); background:var(--bg); padding:8px 12px; border:1px solid var(--border); border-radius:6px; cursor:pointer; }
     .voice-panel #voiceStart { color:#fff; background:#166534; border-color:#166534; }
@@ -419,6 +420,7 @@
         </div>
         <div class="voice-panel" id="voicePanel" hidden>
           <p id="voiceStatus" role="status" aria-live="polite"></p>
+          <p id="voiceTranscript" hidden></p>
           <a id="voicePrivacy" href="/privacy.html#voice-search">Voice search privacy</a>
           <div class="voice-actions">
             <button id="voiceStart" type="button">Start microphone</button>
@@ -885,108 +887,188 @@
       var mic=document.getElementById('voiceSearchButton');
       var panel=document.getElementById('voicePanel');
       var status=document.getElementById('voiceStatus');
-      var start=document.getElementById('voiceStart');
+      var preview=document.getElementById('voiceTranscript');
+      var action=document.getElementById('voiceStart');
       var close=document.getElementById('voiceClose');
       var privacy=document.getElementById('voicePrivacy');
       var input=document.getElementById('searchInput');
-      var recognition=null, timer=null, approved=false;
-      function display(message,canStart,showPrivacy,closeLabel){
+      var active=null, approved=false, nextAction='', retryAppend=false;
+      var PAUSE_MS=3000, MAX_LISTEN_MS=45000, FINAL_WAIT_MS=3000;
+
+      function display(message,mode,showPrivacy,closeLabel){
         status.textContent=message;
         panel.hidden=false;
-        start.hidden=!canStart;
+        nextAction=mode||'';
+        action.hidden=!mode;
+        action.disabled=mode==='finishing';
+        action.textContent=({start:'Start microphone',done:'Done',more:'Add more',retry:'Try again',finishing:'Finishing…'})[mode]||'Start microphone';
         privacy.hidden=!showPrivacy;
         close.textContent=closeLabel||'Close';
         mic.setAttribute('aria-expanded','true');
       }
-      function reset(){
-        clearTimeout(timer); timer=null;
-        mic.setAttribute('aria-pressed','false');
-        mic.querySelector('i').className='fas fa-microphone';
+      function stopTimers(session){
+        clearTimeout(session.pauseTimer);
+        clearTimeout(session.limitTimer);
+        clearTimeout(session.finishTimer);
       }
-      function cancel(){
-        var previous=recognition;
-        recognition=null;
-        reset();
-        if(previous){try{previous.abort();}catch(e){}}
+      function setMic(listening){
+        mic.setAttribute('aria-pressed',listening?'true':'false');
+        mic.setAttribute('aria-label',listening?'Finish voice search':'Voice search');
+        mic.title=listening?'Finish voice search':'Voice search';
+        mic.querySelector('i').className=listening?'fas fa-stop':'fas fa-microphone';
+      }
+      function release(session,abort){
+        if(active!==session)return false;
+        active=null;
+        stopTimers(session);
+        setMic(false);
+        if(abort){try{session.recognition.abort();}catch(e){}}
+        return true;
+      }
+      // Explicit Cancel/Escape discards the new dictation. When the user edits
+      // or submits, preserve the text already visible in the search box.
+      function cancel(restoreOriginal){
+        var session=active;
+        if(session){
+          if(restoreOriginal===true)input.value=session.original;
+          release(session,true);
+        }
         panel.hidden=true;
+        preview.hidden=true;
+        preview.textContent='';
         mic.setAttribute('aria-expanded','false');
       }
-      function finish(r,message){
-        if(recognition!==r)return;
-        recognition=null;
-        reset();
-        try{r.abort();}catch(e){}
-        display(message,false,false,'Close');
+      function finish(session,problem,abort){
+        if(!release(session,abort))return;
+        if(session.transcript){
+          display(problem?'Voice recognition stopped. Review the captured text, or add more details.':'Ready to search. Check the text or add more details, then tap the green search button.','more',false,'Close');
+        }else{
+          // The existing search text is never erased when recognition fails.
+          display(problem||'No speech was recognised. Try again, or use your keyboard microphone.','retry',false,'Close');
+        }
+      }
+      function stopListening(session){
+        if(active!==session||session.stopping)return;
+        session.stopping=true;
+        clearTimeout(session.pauseTimer);
+        clearTimeout(session.limitTimer);
+        display('Finishing your words…','finishing',false,'Cancel');
+        // stop(), unlike abort(), allows the recognition service to return
+        // its remaining final words. Keep the last interim text if it stalls.
+        session.finishTimer=setTimeout(function(){finish(session,'Voice recognition timed out.',true);},FINAL_WAIT_MS);
+        try{session.recognition.stop();}catch(e){finish(session,'Voice recognition stopped.',true);}
+      }
+      function afterPause(session){
+        clearTimeout(session.pauseTimer);
+        if(active!==session||session.stopping||session.speaking)return;
+        session.pauseTimer=setTimeout(function(){stopListening(session);},PAUSE_MS);
       }
       function unsupported(){
-        display('Voice search is not available in this browser. Try the microphone on your keyboard, or type your search.',false,false,'Close');
+        display('Voice search is not available in this browser. Try the microphone on your keyboard, or type your search.','',false,'Close');
       }
-      function begin(){
+      function begin(append){
+        if(active)return;
         var Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
         if(!Speech||!window.isSecureContext){unsupported();return;}
+        retryAppend=append;
+        preview.hidden=true;
+        preview.textContent='';
         var r;
         try{r=new Speech();}catch(e){unsupported();return;}
-        recognition=r;
+        var session={recognition:r,original:input.value,prefix:append?input.value.trim():'',transcript:'',speaking:false,speechEnded:false,stopping:false,pauseTimer:null,limitTimer:null,finishTimer:null};
+        active=session;
         r.lang=navigator.language||'en-GB';
-        r.continuous=false;
-        r.interimResults=false;
+        r.continuous=true;
+        r.interimResults=true;
         r.maxAlternatives=1;
         hideSuggestions();
         stopAutoRotate();
-        mic.setAttribute('aria-pressed','true');
-        mic.querySelector('i').className='fas fa-stop';
-        display('Waiting for microphone permission…',false,false,'Cancel');
-        start.hidden=true;
+        setMic(true);
+        display('Waiting for microphone permission…','done',false,'Cancel');
         r.onstart=function(){
-          if(recognition===r)display('Listening… say the product name.',false,false,'Cancel');
+          if(active===session&&!session.stopping)display('Listening… say the product name and specifications. Tap Done when finished.','done',false,'Cancel');
+        };
+        r.onspeechstart=function(){
+          if(active!==session||session.stopping)return;
+          session.speaking=true;
+          session.speechEnded=false;
+          clearTimeout(session.pauseTimer);
+        };
+        r.onspeechend=function(){
+          if(active!==session||session.stopping)return;
+          session.speaking=false;
+          session.speechEnded=true;
+          afterPause(session);
         };
         r.onresult=function(e){
-          if(recognition!==r)return;
-          var text='';
-          for(var i=e.resultIndex;i<e.results.length;i++){
-            if(e.results[i].isFinal)text+=(text?' ':'')+e.results[i][0].transcript;
+          if(active!==session)return;
+          var words=[], allFinal=e.results.length>0;
+          // Read the whole cumulative result list, not just resultIndex:
+          // this preserves earlier phrases while the last phrase is revised.
+          for(var i=0;i<e.results.length;i++){
+            var result=e.results[i];
+            if(!result.isFinal)allFinal=false;
+            var part=result[0]&&result[0].transcript;
+            if(typeof part==='string'&&part.trim())words.push(part.trim());
           }
-          text=text.trim();
-          if(!text)return;
-          input.value=text.slice(0,500);
-          finish(r,'Ready to search. Check the text, then tap the green search button.');
+          var text=words.join(' ').replace(/\s+/g,' ').trim();
+          if(text){
+            session.transcript=text;
+            input.value=(session.prefix?session.prefix+' '+text:text).slice(0,500);
+            preview.textContent=input.value;
+            preview.hidden=false;
+          }
+          if(!session.stopping){
+            // Only end automatically after a generous pause, and never while
+            // an explicit speech-start event indicates the customer is speaking.
+            if(allFinal||session.speechEnded)afterPause(session);
+            else clearTimeout(session.pauseTimer);
+          }
         };
         r.onerror=function(e){
           var messages={
             'not-allowed':'Microphone access was denied. Allow it in your browser settings or type your search.',
             'service-not-allowed':'Voice recognition is unavailable. Try typing or keyboard dictation.',
             'audio-capture':'No microphone was found. Check your device settings or type your search.',
-            'no-speech':'No speech was detected. Tap the microphone to try again.',
-            'network':'Voice recognition is temporarily unavailable. Try typing your search.',
+            'no-speech':'No speech was detected. Try again or use keyboard dictation.',
+            'network':'Voice recognition is temporarily unavailable. Try typing or keyboard dictation.',
             'language-not-supported':'Your browser does not support this voice language. Try keyboard dictation or typing.'
           };
-          finish(r,messages[e.error]||'Voice search stopped. Tap the microphone to try again or type your search.');
+          finish(session,messages[e.error]||'Voice recognition stopped. Try again or use keyboard dictation.',true);
         };
-        r.onend=function(){finish(r,'No speech was recognised. Tap the microphone to try again.');};
-        timer=setTimeout(function(){finish(r,'Voice search timed out. Tap the microphone to try again.');},30000);
-        try{r.start();}catch(e){finish(r,'Could not start the microphone. Try typing your search.');}
+        r.onnomatch=function(){if(active===session)finish(session,'No clear speech was recognised. Try again or type your search.',true);};
+        r.onend=function(){finish(session,'',false);};
+        session.limitTimer=setTimeout(function(){stopListening(session);},MAX_LISTEN_MS);
+        try{r.start();}catch(e){finish(session,'Could not start the microphone. Try again or use keyboard dictation.',true);}
       }
       mic.addEventListener('click',function(){
-        if(recognition){cancel();return;}
+        if(active){stopListening(active);return;}
         if(!window.isSecureContext||!(window.SpeechRecognition||window.webkitSpeechRecognition)){hideSuggestions();unsupported();return;}
-        if(approved){begin();return;}
+        if(approved){begin(false);return;}
         hideSuggestions();
-        display('Your browser may send your voice to its speech recognition service. PriceEngine does not receive or store audio. Only the confirmed search text is submitted to PriceEngine.',true,true,'Cancel');
-        start.focus();
+        display('Your browser may send your voice to its speech recognition service. PriceEngine does not receive or store audio. Only the confirmed search text is submitted to PriceEngine.','start',true,'Cancel');
+        action.focus();
       });
-      start.addEventListener('click',function(){approved=true;begin();});
-      close.addEventListener('click',function(){cancel();mic.focus();});
-      input.addEventListener('input',cancel);
-      input.addEventListener('focus',cancel);
-      document.addEventListener('pointerdown',function(e){if(!panel.hidden&&!panel.contains(e.target)&&!mic.contains(e.target))cancel();});
-      document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!panel.hidden){cancel();mic.focus();}});
-      window.addEventListener('pagehide',cancel);
-      document.addEventListener('visibilitychange',function(){if(document.hidden)cancel();});
-      // Keep voice input out of the normal search pipeline until manually submitted.
-      window.cancelPriceEngineVoice=cancel;
+      action.addEventListener('click',function(){
+        if(nextAction==='done'){if(active)stopListening(active);return;}
+        if(nextAction==='finishing')return;
+        if(nextAction==='start'){approved=true;begin(false);}
+        else if(nextAction==='more')begin(true);
+        else if(nextAction==='retry')begin(retryAppend);
+      });
+      close.addEventListener('click',function(){cancel(!!active);mic.focus();});
+      input.addEventListener('input',function(){cancel(false);});
+      input.addEventListener('focus',function(){cancel(false);});
+      document.addEventListener('pointerdown',function(e){if(!panel.hidden&&!panel.contains(e.target)&&!mic.contains(e.target))cancel(false);});
+      document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!panel.hidden){cancel(!!active);mic.focus();}});
+      window.addEventListener('pagehide',function(){cancel(false);});
+      document.addEventListener('visibilitychange',function(){if(document.hidden)cancel(false);});
+      // Keep voice input out of the search pipeline until manually submitted.
+      window.cancelPriceEngineVoice=function(){cancel(false);};
     })();
 
-    /* ========== IMAGE SEARCH ========== */
+    
+/* ========== IMAGE SEARCH ========== */
     var uploadedImageUrl=null;
     function handleImageSelect(input){
       if(!countryReady){input.value='';return;}
