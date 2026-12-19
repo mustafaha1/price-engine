@@ -291,10 +291,22 @@
     .categories-title { font-size:1.1rem; font-weight:700; color:var(--text); margin-bottom:12px; text-align:center; }
     .category-chips { display:flex; flex-wrap:nowrap; gap:10px; overflow-x:auto; padding:4px 4px 12px; scroll-behavior:smooth; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
     .category-chips::-webkit-scrollbar { display:none; }
-    .category-chip { background:var(--card); border:1px solid var(--border); color:var(--text); padding:10px 18px; border-radius:24px; font-size:.9rem; font-weight:600; cursor:pointer; transition:all .2s; display:flex; align-items:center; gap:6px; white-space:nowrap; flex-shrink:0; }
-    .category-chip:hover { background:var(--green); color:#fff; border-color:var(--green); transform:scale(1.05); }
-    .category-chip.active { background:var(--green); color:#fff; border-color:var(--green); }
+    /* Keep each category's identity even while selected. */
+    .category-chip { appearance:none; font-family:inherit; background:var(--category-color,#2563eb); border:1px solid transparent; color:#fff; padding:10px 18px; border-radius:24px; font-size:.9rem; font-weight:600; cursor:pointer; transition:filter .15s, box-shadow .15s; display:flex; align-items:center; gap:6px; white-space:nowrap; flex-shrink:0; min-height:40px; }
+    .category-chip:hover { filter:brightness(.94); }
+    .category-chip.active { box-shadow:inset 0 0 0 2px #fff; outline:2px solid var(--green); outline-offset:1px; }
+    .category-chip:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
     .category-chip i { font-size:.85rem; }
+    .category-chip[data-cat="0"] { --category-color:#2563EB; }
+    .category-chip[data-cat="1"] { --category-color:#9333EA; }
+    .category-chip[data-cat="2"] { --category-color:#15803D; }
+    .category-chip[data-cat="3"] { --category-color:#BE185D; }
+    .category-chip[data-cat="4"] { --category-color:#C2410C; }
+    .category-chip[data-cat="5"] { --category-color:#B45309; }
+    .category-chip[data-cat="6"] { --category-color:#334155; }
+    .category-chip[data-cat="7"] { --category-color:#4338CA; }
+    .category-chip[data-cat="8"] { --category-color:#B91C1C; }
+    .category-chip[data-cat="9"] { --category-color:#0F766E; }
     .categories-scroll-wrap { position:relative; }
     .categories-scroll-wrap::after { content:''; position:absolute; top:0; right:0; width:40px; height:100%; background:linear-gradient(to right, transparent, var(--bg)); pointer-events:none; }
 
@@ -524,16 +536,16 @@
       <div class="categories-title" data-i18n="trendingCategories">Trending Categories</div>
       <div class="categories-scroll-wrap">
         <div class="category-chips" id="categoryChips">
-          <div class="category-chip active" data-cat="0" onclick="pickCategory(this,0)"><i class="fas fa-mobile-alt"></i data-i18n="electronics"> Electronics</div>
-          <div class="category-chip" data-cat="1" onclick="pickCategory(this,1)"><i class="fas fa-tshirt"></i data-i18n="fashion"> Fashion</div>
-          <div class="category-chip" data-cat="2" onclick="pickCategory(this,2)"><i class="fas fa-home"></i data-i18n="home"> Home</div>
-          <div class="category-chip" data-cat="3" onclick="pickCategory(this,3)"><i class="fas fa-magic"></i data-i18n="beauty"> Beauty</div>
-          <div class="category-chip" data-cat="4" onclick="pickCategory(this,4)"><i class="fas fa-running"></i data-i18n="sports"> Sports</div>
-          <div class="category-chip" data-cat="5" onclick="pickCategory(this,5)"><i class="fas fa-puzzle-piece"></i data-i18n="toys"> Toys</div>
-          <div class="category-chip" data-cat="6" onclick="pickCategory(this,6)"><i class="fas fa-car"></i> Auto</div>
-          <div class="category-chip" data-cat="7" onclick="pickCategory(this,7)"><i class="fas fa-book"></i> Books</div>
-          <div class="category-chip" data-cat="8" onclick="pickCategory(this,8)"><i class="fas fa-heartbeat"></i> Health</div>
-          <div class="category-chip" data-cat="9" onclick="pickCategory(this,9)"><i class="fas fa-utensils"></i> Kitchen</div>
+          <button type="button" class="category-chip active" data-cat="0" aria-pressed="true" onclick="pickCategory(this,0)"><i class="fas fa-mobile-alt" aria-hidden="true"></i><span data-i18n="electronics">Electronics</span></button>
+          <button type="button" class="category-chip" data-cat="1" aria-pressed="false" onclick="pickCategory(this,1)"><i class="fas fa-tshirt" aria-hidden="true"></i><span data-i18n="fashion">Fashion</span></button>
+          <button type="button" class="category-chip" data-cat="2" aria-pressed="false" onclick="pickCategory(this,2)"><i class="fas fa-home" aria-hidden="true"></i><span data-i18n="home">Home</span></button>
+          <button type="button" class="category-chip" data-cat="3" aria-pressed="false" onclick="pickCategory(this,3)"><i class="fas fa-magic" aria-hidden="true"></i><span data-i18n="beauty">Beauty</span></button>
+          <button type="button" class="category-chip" data-cat="4" aria-pressed="false" onclick="pickCategory(this,4)"><i class="fas fa-running" aria-hidden="true"></i><span data-i18n="sports">Sports</span></button>
+          <button type="button" class="category-chip" data-cat="5" aria-pressed="false" onclick="pickCategory(this,5)"><i class="fas fa-puzzle-piece" aria-hidden="true"></i><span data-i18n="toys">Toys</span></button>
+          <button type="button" class="category-chip" data-cat="6" aria-pressed="false" onclick="pickCategory(this,6)"><i class="fas fa-car" aria-hidden="true"></i><span>Auto</span></button>
+          <button type="button" class="category-chip" data-cat="7" aria-pressed="false" onclick="pickCategory(this,7)"><i class="fas fa-book" aria-hidden="true"></i><span>Books</span></button>
+          <button type="button" class="category-chip" data-cat="8" aria-pressed="false" onclick="pickCategory(this,8)"><i class="fas fa-heartbeat" aria-hidden="true"></i><span>Health</span></button>
+          <button type="button" class="category-chip" data-cat="9" aria-pressed="false" onclick="pickCategory(this,9)"><i class="fas fa-utensils" aria-hidden="true"></i><span>Kitchen</span></button>
         </div>
       </div>
 
@@ -820,7 +832,7 @@
     function toggleMenu(){ document.getElementById('mobileMenu').classList.toggle('open'); document.getElementById('overlay').classList.toggle('open'); }
     window.addEventListener('scroll',function(){ var s=document.getElementById('searchSticky'); if(window.scrollY>5)s.classList.add('scrolled'); else s.classList.remove('scrolled'); });
 
-    function pickCategoryByName(name){ var chips=document.querySelectorAll('#categoryChips .category-chip'); for(var i=0;i<chips.length;i++){ if(chips[i].textContent.trim().includes(name)){ pickCategory(chips[i],parseInt(chips[i].dataset.cat)); return; } } doSearch(); }
+    function pickCategoryByName(name){ var chips=document.querySelectorAll('#categoryChips .category-chip'); for(var i=0;i<chips.length;i++){ if(TRENDING_CATEGORIES[Number(chips[i].dataset.cat)]?.name===name){ pickCategory(chips[i],parseInt(chips[i].dataset.cat)); return; } } doSearch(); }
 
     var token=localStorage.getItem('token');
     if(token){
@@ -904,8 +916,9 @@
       var close=document.getElementById('voiceClose');
       var privacy=document.getElementById('voicePrivacy');
       var input=document.getElementById('searchInput');
-      var active=null, approved=false, nextAction='', retryAppend=false;
+      var active=null, approved=false, nextAction='', retryAppend=false, retrySingle=false, previouslyStarted=false;
       var PAUSE_MS=3000, MAX_LISTEN_MS=45000, FINAL_WAIT_MS=3000;
+      var FIRST_START_MS=15000, RESTART_MS=8000, NO_INPUT_MS=9000, PROGRESS_MS=15000;
 
       function display(message,mode,showPrivacy,closeLabel){
         status.textContent=message;
@@ -922,6 +935,8 @@
         clearTimeout(session.pauseTimer);
         clearTimeout(session.limitTimer);
         clearTimeout(session.finishTimer);
+        clearTimeout(session.startTimer);
+        clearTimeout(session.progressTimer);
       }
       function setMic(listening){
         mic.setAttribute('aria-pressed',listening?'true':'false');
@@ -950,25 +965,29 @@
         preview.textContent='';
         mic.setAttribute('aria-expanded','false');
       }
-      function finish(session,problem,abort){
+      function finish(session,problem,abort,tryShort){
         if(!release(session,abort))return;
         if(session.transcript){
           display(problem?'Voice recognition stopped. Review the captured text, or add more details.':'Ready to search. Check the text or add more details, then tap the green search button.','more',false,'Close');
         }else{
           // The existing search text is never erased when recognition fails.
+          retrySingle=!!tryShort;
           display(problem||'No speech was recognised. Try again, or use your keyboard microphone.','retry',false,'Close');
         }
       }
-      function stopListening(session){
+      function stopListening(session,problem){
         if(active!==session||session.stopping)return;
         session.stopping=true;
         clearTimeout(session.pauseTimer);
         clearTimeout(session.limitTimer);
+        clearTimeout(session.startTimer);
+        clearTimeout(session.progressTimer);
         display('Finishing your words…','finishing',false,'Cancel');
         // stop(), unlike abort(), allows the recognition service to return
         // its remaining final words. Keep the last interim text if it stalls.
-        session.finishTimer=setTimeout(function(){finish(session,'Voice recognition timed out.',true);},FINAL_WAIT_MS);
-        try{session.recognition.stop();}catch(e){finish(session,'Voice recognition stopped.',true);}
+        session.problem=problem||'';
+        session.finishTimer=setTimeout(function(){finish(session,session.problem||'Voice recognition did not finish. Try again or use your keyboard microphone.',true,true);},FINAL_WAIT_MS);
+        try{session.recognition.stop();}catch(e){finish(session,session.problem||'Voice recognition stopped. Try again.',true,true);}
       }
       function afterPause(session){
         clearTimeout(session.pauseTimer);
@@ -978,33 +997,55 @@
       function unsupported(){
         display('Voice search is not available in this browser. Try the microphone on your keyboard, or type your search.','',false,'Close');
       }
-      function begin(append){
+      // Detect silent browser/service failures rather than leaving a microphone apparently active for 45 seconds.
+      function watchProgress(session,ms){
+        clearTimeout(session.progressTimer);
+        if(active!==session||session.stopping)return;
+        session.progressTimer=setTimeout(function(){
+          stopListening(session,session.transcript?'Voice recognition stopped responding. Your captured text is still available.':'No words received. Tap Try again or use your keyboard microphone.');
+        },ms);
+      }
+      function ready(session){
+        if(active!==session||session.stopping)return;
+        if(!session.started){
+          session.started=true;
+          previouslyStarted=true;
+          clearTimeout(session.startTimer);
+          watchProgress(session,NO_INPUT_MS);
+          display('Listening… say the product name and specifications. Tap Done when finished.','done',false,'Cancel');
+        }
+      }
+      function begin(append,single){
         if(active)return;
         var Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
         if(!Speech||!window.isSecureContext){unsupported();return;}
         retryAppend=append;
+        retrySingle=false;
         preview.hidden=true;
         preview.textContent='';
         var r;
         try{r=new Speech();}catch(e){unsupported();return;}
-        var session={recognition:r,original:input.value,prefix:append?input.value.trim():'',transcript:'',speaking:false,speechEnded:false,stopping:false,pauseTimer:null,limitTimer:null,finishTimer:null};
+        var session={recognition:r,original:input.value,prefix:append?input.value.trim():'',transcript:'',speaking:false,speechEnded:false,stopping:false,started:false,pauseTimer:null,limitTimer:null,finishTimer:null,startTimer:null,progressTimer:null,problem:''};
         active=session;
         r.lang=navigator.language||'en-GB';
-        r.continuous=true;
+        // One-shot mode is a user-initiated fallback after a silent/failed attempt.
+        // Normal mode remains continuous so longer product specifications are not cut short.
+        r.continuous=!single;
         r.interimResults=true;
         r.maxAlternatives=1;
         hideSuggestions();
         stopAutoRotate();
         setMic(true);
-        display('Waiting for microphone permission…','done',false,'Cancel');
-        r.onstart=function(){
-          if(active===session&&!session.stopping)display('Listening… say the product name and specifications. Tap Done when finished.','done',false,'Cancel');
-        };
+        display(previouslyStarted?'Starting microphone…':'Starting microphone… allow microphone access if asked.','done',false,'Cancel');
+        r.onstart=function(){ready(session);};
+        r.onaudiostart=function(){ready(session);};
         r.onspeechstart=function(){
           if(active!==session||session.stopping)return;
+          ready(session);
           session.speaking=true;
           session.speechEnded=false;
           clearTimeout(session.pauseTimer);
+          watchProgress(session,PROGRESS_MS);
         };
         r.onspeechend=function(){
           if(active!==session||session.stopping)return;
@@ -1014,6 +1055,7 @@
         };
         r.onresult=function(e){
           if(active!==session)return;
+          if(!session.stopping)ready(session);
           var words=[], allFinal=e.results.length>0;
           // Read the whole cumulative result list, not just resultIndex:
           // this preserves earlier phrases while the last phrase is revised.
@@ -1029,6 +1071,7 @@
             input.value=(session.prefix?session.prefix+' '+text:text).slice(0,500);
             preview.textContent=input.value;
             preview.hidden=false;
+            if(!session.stopping)watchProgress(session,PROGRESS_MS);
           }
           if(!session.stopping){
             // Only end automatically after a generous pause, and never while
@@ -1046,17 +1089,20 @@
             'network':'Voice recognition is temporarily unavailable. Try typing or keyboard dictation.',
             'language-not-supported':'Your browser does not support this voice language. Try keyboard dictation or typing.'
           };
-          finish(session,messages[e.error]||'Voice recognition stopped. Try again or use keyboard dictation.',true);
+          finish(session,messages[e.error]||'Voice recognition stopped. Try again or use keyboard dictation.',true,e.error==='no-speech'||e.error==='network'||e.error==='aborted');
         };
-        r.onnomatch=function(){if(active===session)finish(session,'No clear speech was recognised. Try again or type your search.',true);};
-        r.onend=function(){finish(session,'',false);};
+        r.onnomatch=function(){if(active===session)finish(session,'No clear speech was recognised. Try again or type your search.',true,true);};
+        r.onend=function(){finish(session,session.problem,false,!session.transcript);};
+        session.startTimer=setTimeout(function(){
+          if(active===session&&!session.started)finish(session,'Microphone did not respond. Check browser permission, then tap Try again or use your keyboard microphone.',true,true);
+        },previouslyStarted?RESTART_MS:FIRST_START_MS);
         session.limitTimer=setTimeout(function(){stopListening(session);},MAX_LISTEN_MS);
-        try{r.start();}catch(e){finish(session,'Could not start the microphone. Try again or use keyboard dictation.',true);}
+        try{r.start();}catch(e){finish(session,'Could not start the microphone. Check permission, then try again or use keyboard dictation.',true,true);}
       }
       mic.addEventListener('click',function(){
         if(active){stopListening(active);return;}
         if(!window.isSecureContext||!(window.SpeechRecognition||window.webkitSpeechRecognition)){hideSuggestions();unsupported();return;}
-        if(approved){begin(false);return;}
+        if(approved){if(!panel.hidden&&nextAction==='retry')begin(retryAppend,retrySingle);else begin(false,false);return;}
         hideSuggestions();
         display('Your browser may send your voice to its speech recognition service. PriceEngine does not receive or store audio. Only the confirmed search text is submitted to PriceEngine.','start',true,'Cancel');
         action.focus();
@@ -1066,7 +1112,7 @@
         if(nextAction==='finishing')return;
         if(nextAction==='start'){approved=true;begin(false);}
         else if(nextAction==='more')begin(true);
-        else if(nextAction==='retry')begin(retryAppend);
+        else if(nextAction==='retry')begin(retryAppend,retrySingle);
       });
       close.addEventListener('click',function(){cancel(!!active);mic.focus();});
       input.addEventListener('input',function(){cancel(false);});
@@ -1140,7 +1186,7 @@
     var currentCategoryIndex=0, autoRotateInterval=null, allSearchResults=[], currentSearchQuery='', activeStoreFilter=null, visibleCount=24, ITEMS_PER_PAGE=24, currentResultTotal=0;
 
     function buildCarouselDots(){ var c=''; for(var i=0;i<TRENDING_CATEGORIES.length;i++)c+='<div class="carousel-dot '+(i===currentCategoryIndex?'active':'')+'" onclick="jumpToCategory('+i+')"></div>'; document.getElementById('carouselDots').innerHTML=c; }
-    function updateCategoryIndicator(){ var cat=TRENDING_CATEGORIES[currentCategoryIndex]; document.getElementById('indicatorText').textContent='Trending in '+cat.name; var dots=document.querySelectorAll('.carousel-dot'); for(var i=0;i<dots.length;i++)dots[i].classList.toggle('active',i===currentCategoryIndex); var chips=document.querySelectorAll('#categoryChips .category-chip'); for(var c=0;c<chips.length;c++)chips[c].classList.toggle('active',parseInt(chips[c].dataset.cat)===currentCategoryIndex); }
+    function updateCategoryIndicator(){ var cat=TRENDING_CATEGORIES[currentCategoryIndex]; document.getElementById('indicatorText').textContent='Trending in '+cat.name; var dots=document.querySelectorAll('.carousel-dot'); for(var i=0;i<dots.length;i++)dots[i].classList.toggle('active',i===currentCategoryIndex); var chips=document.querySelectorAll('#categoryChips .category-chip'); for(var c=0;c<chips.length;c++){var selected=parseInt(chips[c].dataset.cat)===currentCategoryIndex; chips[c].classList.toggle('active',selected); chips[c].setAttribute('aria-pressed',String(selected));} }
     function pickCategory(chip,index){ stopAutoRotate(); currentCategoryIndex=index; updateCategoryIndicator(); document.getElementById('searchInput').value=TRENDING_CATEGORIES[index].query; doSearch(); }
     function nextCategory(){ stopAutoRotate(); currentCategoryIndex=(currentCategoryIndex+1)%TRENDING_CATEGORIES.length; updateCategoryIndicator(); document.getElementById('searchInput').value=TRENDING_CATEGORIES[currentCategoryIndex].query; doSearch(); }
     function prevCategory(){ stopAutoRotate(); currentCategoryIndex=(currentCategoryIndex-1+TRENDING_CATEGORIES.length)%TRENDING_CATEGORIES.length; updateCategoryIndicator(); document.getElementById('searchInput').value=TRENDING_CATEGORIES[currentCategoryIndex].query; doSearch(); }
