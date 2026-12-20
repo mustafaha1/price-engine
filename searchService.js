@@ -1,17 +1,20 @@
 const { getJson } = require('serpapi');
 const affiliateService = require('./affiliateService');
 const crypto = require('crypto');
+const Offers = require('./offer-tools');
+const priceHistory = require('./price-history');
 
 // === Search Cache ===
 // Caches SerpAPI results for 10 minutes to save API credits
-var searchCache = {};
+var searchCache = new Map();
+var pendingSearches = new Map();
+const MAX_CACHE_ENTRIES = 200;
 var CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
 function getCacheKey(query, options) {
   return JSON.stringify({
-    q: query.toLowerCase().trim(),
+    q: query.toLowerCase().trim().replace(/\s+/g,' '),
     c: options.country || 'US',
-    s: options.sort || 'relevance',
     min: options.minPrice || '',
     max: options.maxPrice || '',
     l: options.limit || 60
@@ -19,17 +22,27 @@ function getCacheKey(query, options) {
 }
 
 function getCached(key) {
-  var entry = searchCache[key];
+  var entry = searchCache.get(key);
   if (!entry) return null;
   if (Date.now() - entry.time > CACHE_TTL_MS) {
-    delete searchCache[key];
+    searchCache.delete(key);
     return null;
   }
+  searchCache.delete(key); searchCache.set(key,entry);
   return entry.data;
 }
-
 function setCached(key, data) {
-  searchCache[key] = { time: Date.now(), data: data };
+  searchCache.delete(key);
+  searchCache.set(key, { time: Date.now(), data: data });
+  while(searchCache.size>MAX_CACHE_ENTRIES)searchCache.delete(searchCache.keys().next().value);
+}
+function deadline(promise, milliseconds, name) {
+  let timer;
+  return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(name+' timed out')),milliseconds);})]).finally(()=>clearTimeout(timer));
+}
+function ordered(data,options){
+  const mode=options.sort||'relevance';
+  return data.slice().sort((a,b)=>Offers.compare(a,b,mode,options.country||'US')).slice(0,options.limit||60);
 }
 
 const SUPPORTED_COUNTRIES = {
@@ -54,25 +67,26 @@ const SUPPORTED_COUNTRIES = {
   'TR': { gl: 'tr', hl: 'tr', ebay: 'EBAY_US' }
 };
 
-async function search(query, options) {
+async function search(query, options={}) {
+  const key=getCacheKey(query,options);
+  const cached=getCached(key);
+  if(cached)return ordered(cached,options);
+  if(!pendingSearches.has(key)){
+    const pending=fetchOffers(query,options,key).finally(()=>pendingSearches.delete(key));
+    pendingSearches.set(key,pending);
+  }
+  return ordered(await pendingSearches.get(key),options);
+}
+async function fetchOffers(query,options,cacheKey) {
   try {
     var countryConfig = SUPPORTED_COUNTRIES[options.country] || SUPPORTED_COUNTRIES['US'];
     var limit = options.limit || 60;
-    var cacheKey = getCacheKey(query, options);
-
-    // Check cache first (saves SerpAPI credits!)
-    var cached = getCached(cacheKey);
-    if (cached) {
-      console.log('[CACHE HIT] Returning cached results for:', query);
-      return cached;
-    }
-
     // Search SerpAPI Google Shopping, eBay, AND AliExpress in parallel
     // Cap eBay at 10 so it doesn't overwhelm other sources
     var [googleResults, ebayResults, aliResults] = await Promise.allSettled([
-      searchGoogleShopping(query, countryConfig, options, limit),
-      searchEbay(query, countryConfig, options, 10),
-      searchAliExpress(query, options, limit)
+      deadline(searchGoogleShopping(query, countryConfig, options, limit),15000,'Shopping'),
+      deadline(searchEbay(query, countryConfig, options, 10),10000,'eBay'),
+      deadline(searchAliExpress(query, options, limit),10000,'AliExpress')
     ]);
 
     var googleProducts = [];
@@ -122,24 +136,11 @@ async function search(query, options) {
       return [];
     }
 
-    // Sort by price if requested
-    if (options.sort === 'price_asc') {
-      products.sort((a, b) => (a.price || Infinity) - (b.price || Infinity));
-    } else if (options.sort === 'price_desc') {
-      products.sort((a, b) => (b.price || 0) - (a.price || 0));
-    } else if (options.sort === 'rating') {
-      products.sort((a, b) => (b.rating || 0) - (a.rating || 0));
-    }
-    // 'relevance' sort keeps original API order (no sorting)
-
-    var result = products.slice(0, limit);
-
-    // Cache successful results (10 min TTL)
-    if (result.length > 0) {
-      setCached(cacheKey, result);
-      console.log('[CACHE SET] Cached', result.length, 'results for:', query);
-    }
-
+    // Preserve the full fetched batch and stable relevance order, not a sort-specific cache.
+    // Browser filters operate on these returned offers; no extra paid requests on change.
+    var result = products.map((p,index)=>Object.assign(Offers.normalize(p),{result_order:index,checked_at:new Date().toISOString()}));
+    result = priceHistory.addHistory(result,options.country||'US');
+    if (result.length > 0) setCached(cacheKey,result);
     return result;
   } catch (error) {
     console.error('Search service error:', error);
@@ -204,6 +205,7 @@ async function searchGoogleShopping(query, countryConfig, options, limit) {
       // Try to get direct merchant URL first, fall back to Google redirect
       var rawUrl = item.direct_link || item.product_link || item.link || '#';
       var url = extractDirectUrl(rawUrl);
+      var originalDirectUrl = url;
 
       // Detect source from item.source or URL
       var detectedSource = (item.source || '').toLowerCase();
@@ -303,18 +305,22 @@ async function searchGoogleShopping(query, countryConfig, options, limit) {
         }
       }
 
-      var stockStatus = 'unknown';
-      if (item.in_stock !== undefined) stockStatus = item.in_stock ? 'in' : 'out';
-      else if (item.availability && item.availability.toLowerCase().includes('out')) stockStatus = 'out';
-      else if (item.availability && item.availability.toLowerCase().includes('in')) stockStatus = 'in';
-      else if (item.availability && item.availability.toLowerCase().includes('low')) stockStatus = 'low';
+      var stockStatus = Offers.googleStock(item);
+      var currency = /^[A-Z]{3}$/.test(String(item.currency||'')) ? item.currency : extractCurrency(item.price, countryConfig.gl);
 
       var product = {
         id: 'gshop_' + index + '_' + Date.now(),
         title: item.title || 'Unknown Product',
         description: item.snippet || item.description || '',
-        price: parsePrice(item.price),
-        currency: extractCurrency(item.price, countryConfig.gl) || 'USD',
+        price: typeof item.extracted_price==='number' && Number.isFinite(item.extracted_price) && item.extracted_price>0 ? item.extracted_price : parsePrice(item.price),
+        currency: currency,
+        raw_price: String(item.price||'').slice(0,120),
+        provider: 'google_shopping',
+        direct_offer_url: url===originalDirectUrl && !isGoogleUrl && /^https:\/\//i.test(url),
+        condition: Offers.condition(item.second_hand_condition || item.condition,item.title),
+        payment_type: Offers.payment(item.title,item.price),
+        shipping_cost: Offers.googleShipping(item,currency),
+        specs: Offers.specs(item.title,item.snippet||item.description,item.brand),
         image: thumbnail,
         images: images,
         product_url: url,
@@ -335,6 +341,8 @@ async function searchGoogleShopping(query, countryConfig, options, limit) {
         if (!taggedProduct.amazon_destination) return null;
         if (taggedProduct.amazon_listing_marketplace !== taggedProduct.amazon_destination) taggedProduct.amazon_cross_market = true;
       }
+      var activity = Offers.googleActivity(item, taggedProduct);
+      if (activity) taggedProduct.retailer_activity = activity;
       return taggedProduct;
     })
     .filter(item => item && Number.isFinite(item.price) && item.price > 0);
@@ -442,15 +450,20 @@ async function searchEbay(query, countryConfig, options, limit) {
         id: 'ebay_' + (item.itemId || index) + '_' + Date.now(),
         title: title,
         description: condition,
+        provider: 'ebay',
+        condition: Offers.condition(item.condition,title),
+        payment_type: Offers.payment(title,'',item.buyingOptions),
+        shipping_cost: Offers.ebayShipping(item,currency),
+        specs: Offers.specs(title,''),
         price: price,
         currency: currency,
         image: image,
         images: [image],
         product_url: itemUrl,
         source: 'eBay - ' + seller,
-        rating: topRated ? 4.5 : null,
+        rating: null, // Top-rated seller status is not a numerical product review score.
         reviews: null,
-        stock: 'in',
+        stock: 'unknown',
         position: index + 1
       };
 
@@ -602,6 +615,11 @@ async function searchAliExpress(query, options, limit) {
         id: 'ali_' + (item.product_id || index) + '_' + Date.now(),
         title: title,
         description: '',
+        provider: 'aliexpress',
+        condition: Offers.condition(item.condition,title),
+        payment_type: Offers.payment(title,priceStr),
+        shipping_cost: null,
+        specs: Offers.specs(title,''),
         price: price,
         currency: currency,
         image: image,
@@ -609,8 +627,8 @@ async function searchAliExpress(query, options, limit) {
         product_url: productUrl,
         source: 'AliExpress',
         rating: rating,
-        reviews: sales,
-        stock: 'in',
+        reviews: null, // Sales volume is not a review count.
+        stock: 'unknown',
         position: index + 1
       };
     }).filter(function(item) { return Number.isFinite(item.price) && item.price > 0; });
@@ -662,7 +680,12 @@ function extractCurrency(priceStr, country) {
   if (value.includes('€') || /\bEUR\b/.test(value)) return 'EUR';
   if (value.includes('¥') || value.includes('￥') || /\bJPY\b/.test(value)) return 'JPY';
   if (value.includes('₹') || /\bINR\b/.test(value)) return 'INR';
-  return 'USD';
+  if (/\bAED\b|د\.إ/.test(value)) return 'AED';
+  if (/\bSAR\b|ر\.س/.test(value)) return 'SAR';
+  if (/\bPLN\b|ZŁ/.test(value)) return 'PLN';
+  if (/\bSEK\b/.test(value) || (country==='se' && /\bKR\b/.test(value))) return 'SEK';
+  if (/\bTRY\b|₺/.test(value)) return 'TRY';
+  return ({us:'USD',uk:'GBP',ca:'CAD',au:'AUD',de:'EUR',fr:'EUR',it:'EUR',es:'EUR',nl:'EUR',br:'BRL',in:'INR',jp:'JPY',ae:'AED',sa:'SAR',sg:'SGD',se:'SEK',pl:'PLN',mx:'MXN',tr:'TRY'}[country] || 'USD');
 }
 
 // Use only trusted image patterns returned in Google Shopping's existing source_icon field.
@@ -768,4 +791,60 @@ function extractProductNameFromLens(response) {
   return bestTitle;
 }
 
-module.exports = { search, searchByImage };
+// Home discovery uses existing search cache (10 minutes), never fabricated prices.
+// Automatic seed is limited to six queries per market per UTC day and twelve
+// across the process by default. A regular user search is unaffected. There is
+// no background polling. Refresh in the browser only reorders current cards.
+const HomeCatalog=require('./home-catalog');
+const homePending=new Map();
+let homeDay='',homeUsed=0,homeSeeded=new Set();
+function homeAllowance(){
+  const raw=process.env.PRICEENGINE_HOME_DAILY_SEARCH_LIMIT;
+  if(raw===undefined||raw==='')return 12;
+  const n=Number(raw);return Number.isInteger(n)&&n>=0?Math.min(n,24):0;
+}
+function cachedHomeOffer(item,country){
+  const offers=getCached(getCacheKey(item.query,{country,limit:100}))||[];
+  const eligible=offers.filter(p=>
+    p && p.currency===Offers.markets[country] && p.payment_type==='listed' &&
+    p.condition!=='parts' && p.stock!=='out' && !p.amazon_cross_market && !p.amazon_search_fallback &&
+    Number.isFinite(p.price) && p.price>0 && (p.direct_offer_url===true || (p.provider==='ebay' && isDirectEbayItemUrl(p.product_url))) &&
+    typeof p.title==='string' && item.match.test(p.title) && (!item.exclude||!item.exclude.test(p.title)) &&
+    typeof p.image==='string' && /^https:\/\//i.test(p.image) &&
+    Number.isFinite(Date.parse(p.checked_at)) && Date.now()-Date.parse(p.checked_at)<=CACHE_TTL_MS &&
+    Date.parse(p.checked_at)<=Date.now()
+  );
+  // Show an actual retrieved offer, rather than claiming the cheapest across
+  // different models/variants. Normal comparison starts when the card is tapped.
+  eligible.sort((a,b)=>Offers.compare(a,b,'relevance',country));
+  const p=eligible[0];
+  return p?{key:item.key,title:p.title,price:p.price,currency:p.currency,image:p.image,
+    retailer:String(p.source||''),condition:p.condition,checked_at:p.checked_at}:null;
+}
+function homeSnapshot(country){
+  return HomeCatalog.map(item=>cachedHomeOffer(item,country)).filter(Boolean);
+}
+async function getHomeFeed(country){
+  if(!Object.hasOwn(SUPPORTED_COUNTRIES,country))return [];
+  const day=new Date().toISOString().slice(0,10);
+  if(day!==homeDay){homeDay=day;homeUsed=0;homeSeeded=new Set();}
+  if(homePending.has(country)){await homePending.get(country);return homeSnapshot(country);}
+  if(!homeSeeded.has(country)){
+    homeSeeded.add(country);
+    const slots=Math.min(6,Math.max(0,homeAllowance()-homeUsed));
+    if(slots>0 && process.env.SERPAPI_KEY){
+      // Skip already cached and in-flight queries; reserve budget before starting.
+      const candidates=HomeCatalog.filter(item=>{
+        const k=getCacheKey(item.query,{country,limit:100});
+        return !getCached(k)&&!pendingSearches.has(k);
+      }).slice(0,slots);
+      homeUsed+=candidates.length;
+      const job=Promise.allSettled(candidates.map(item=>search(item.query,{country,limit:100,sort:'relevance'})));
+      homePending.set(country,job);
+      try{await job;}finally{homePending.delete(country);}
+    }
+  }
+  return homeSnapshot(country);
+}
+
+module.exports = { search, searchByImage, getHomeFeed };

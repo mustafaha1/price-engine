@@ -5,6 +5,22 @@ const searchService = require('./searchService');
 const router = express.Router();
 const analytics = require('./privateAnalytics');
 
+// Deliberately separate homepage browsing from visitor search metrics.
+router.get('/home-feed', async (req, res) => {
+  const country=typeof req.query.country==='string'?req.query.country.toUpperCase():'';
+  res.set('Cache-Control','no-store');
+  if(!Object.hasOwn(require('./offer-tools').markets,country)){
+    return res.status(400).json({success:false,message:'Unsupported shopping country'});
+  }
+  try {
+    const offers=await searchService.getHomeFeed(country);
+    return res.json({success:true,country,offers});
+  } catch (error) {
+    console.error('Home feed error:', error.message);
+    return res.status(503).json({success:false,country,offers:[]});
+  }
+});
+
 router.get('/', async (req, res) => {
   try {
     var q = req.query.q;
