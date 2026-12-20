@@ -48,6 +48,7 @@ function clearOfferFilters(){
 }
 function applyOfferFilters(){
   if(!countryReady||searchPending)return;
+  if(typeof activeHome==='function'&&activeHome()){renderHome();return;}
   if(!allSearchResults.length&&!currentSearchQuery){doSearch();return;}
   const f=offerFilterState(),results=getRefinedOffers();
   const status=document.getElementById('offerFilterStatus');

@@ -140,7 +140,10 @@ async function fetchOffers(query,options,cacheKey) {
     // Browser filters operate on these returned offers; no extra paid requests on change.
     var result = products.map((p,index)=>Object.assign(Offers.normalize(p),{result_order:index,checked_at:new Date().toISOString()}));
     result = priceHistory.addHistory(result,options.country||'US');
-    if (result.length > 0) setCached(cacheKey,result);
+    if (result.length > 0) {
+      setCached(cacheKey,result);
+      rememberHomeOffer(query,options,result);
+    }
     return result;
   } catch (error) {
     console.error('Search service error:', error);
@@ -791,20 +794,23 @@ function extractProductNameFromLens(response) {
   return bestTitle;
 }
 
-// Home discovery uses existing search cache (10 minutes), never fabricated prices.
+// Home discovery retains real title/image previews separately from the ten-minute price lifetime.
+// Preview retention never extends the search cache or the price lifetime.
 // Automatic seed is limited to six queries per market per UTC day and twelve
 // across the process by default. A regular user search is unaffected. There is
 // no background polling. Refresh in the browser only reorders current cards.
 const HomeCatalog=require('./home-catalog');
 const homePending=new Map();
+const homePreviews=new Map();
+const HOME_PREVIEW_TTL_MS=7*24*60*60*1000;
+function homeKey(item,country){return country+":"+item.key;}
 let homeDay='',homeUsed=0,homeSeeded=new Set();
 function homeAllowance(){
   const raw=process.env.PRICEENGINE_HOME_DAILY_SEARCH_LIMIT;
   if(raw===undefined||raw==='')return 12;
   const n=Number(raw);return Number.isInteger(n)&&n>=0?Math.min(n,24):0;
 }
-function cachedHomeOffer(item,country){
-  const offers=getCached(getCacheKey(item.query,{country,limit:100}))||[];
+function selectHomeOffer(item,country,offers){
   const eligible=offers.filter(p=>
     p && p.currency===Offers.markets[country] && p.payment_type==='listed' &&
     p.condition!=='parts' && p.stock!=='out' && !p.amazon_cross_market && !p.amazon_search_fallback &&
@@ -821,6 +827,29 @@ function cachedHomeOffer(item,country){
   return p?{key:item.key,title:p.title,price:p.price,currency:p.currency,image:p.image,
     retailer:String(p.source||''),condition:p.condition,checked_at:p.checked_at}:null;
 }
+function rememberHomeOffer(query,options,offers){
+  const country=options.country||'US';
+  if(!Object.hasOwn(SUPPORTED_COUNTRIES,country)||options.minPrice!=null||options.maxPrice!=null)return;
+  const normalized=String(query).trim().toLowerCase().replace(/\s+/g,' ');
+  const item=HomeCatalog.find(x=>x.query.toLowerCase()===normalized);
+  if(!item)return;
+  const offer=selectHomeOffer(item,country,offers);
+  if(offer)homePreviews.set(homeKey(item,country),offer);
+}
+function cachedHomeOffer(item,country){
+  const key=homeKey(item,country);
+  const cached=getCached(getCacheKey(item.query,{country,limit:100}))||[];
+  const candidate=selectHomeOffer(item,country,cached);
+  const previous=homePreviews.get(key);
+  if(candidate&&(!previous||Date.parse(candidate.checked_at)>=Date.parse(previous.checked_at)))homePreviews.set(key,candidate);
+  const offer=homePreviews.get(key);
+  if(!offer)return null;
+  const age=Date.now()-Date.parse(offer.checked_at);
+  if(!Number.isFinite(age)||age<0||age>=HOME_PREVIEW_TTL_MS){homePreviews.delete(key);return null;}
+  if(age<CACHE_TTL_MS)return {...offer};
+  // Never send an expired price, retailer or condition in a preview.
+  return {key:item.key,title:offer.title,currency:offer.currency,image:offer.image,checked_at:offer.checked_at,preview_only:true,price:null};
+}
 function homeSnapshot(country){
   return HomeCatalog.map(item=>cachedHomeOffer(item,country)).filter(Boolean);
 }
@@ -836,8 +865,9 @@ async function getHomeFeed(country){
       // Skip already cached and in-flight queries; reserve budget before starting.
       const candidates=HomeCatalog.filter(item=>{
         const k=getCacheKey(item.query,{country,limit:100});
-        return !getCached(k)&&!pendingSearches.has(k);
-      }).slice(0,slots);
+        const preview=cachedHomeOffer(item,country);
+        return !getCached(k)&&!pendingSearches.has(k)&&(!preview||preview.preview_only);
+      }).sort((a,b)=>Number(homePreviews.has(homeKey(a,country)))-Number(homePreviews.has(homeKey(b,country)))).slice(0,slots);
       homeUsed+=candidates.length;
       const job=Promise.allSettled(candidates.map(item=>search(item.query,{country,limit:100,sort:'relevance'})));
       homePending.set(country,job);

@@ -433,13 +433,12 @@
     .pe-mobile-compare{display:flex;align-items:center;gap:5px;margin:5px 0}
     .pe-mobile-actions{display:flex;gap:4px;flex-wrap:wrap;margin:5px 0 8px}
     @media(max-width:600px){.offer-filters{padding:0 0 5px}.offer-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pe-mobile-actions .action-btn{font-size:.68rem;min-height:32px;gap:3px;flex:1 0 28%;padding:4px 2px}.pe-mobile-compare{font-size:.76rem}.offer-history-btn{min-height:32px}.offer-meta{font-size:.68rem}}
-    .pe-home-mode #sortSelect,.pe-home-mode #minPrice,.pe-home-mode #maxPrice,.pe-home-mode #offerFilters{display:none}
+    .pe-home-mode #offerFilters{display:none}
+    @media(max-width:768px){.pe-home-mode .filter-bar select,.pe-home-mode .filter-bar input{flex:1 1 calc(50% - 4px);min-width:0;max-width:calc(50% - 4px)}}
     @media(min-width:769px){.filter-sticky{margin-top:96px}}
     .pe-home-mode .filter-sticky{position:relative;top:auto}
     .pe-home-mode .hero{padding:20px 24px}
     @media(max-width:480px){.pe-home-mode .hero{padding:16px}}
-    .pe-home-mode .filter-bar{justify-content:flex-end}
-    .pe-home-mode .filter-bar #countrySelect{width:auto;min-width:112px;flex:0 0 auto}
     .pe-all-categories{--category-color:var(--green)!important}
     .pe-home{margin:8px 0 24px}
     .pe-home-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 14px}
@@ -714,9 +713,9 @@
   <!-- Reuse the server's Amazon routing logic for direct and previously saved links. -->
   <script src="/affiliateService.js?v=amazon-routing-20261217"></script>
   <script src="/offer-tools.js?v=20261220-activity"></script>
-  <script src="/offer-ui.js?v=20261220-activity"></script>
+  <script src="/offer-ui.js?v=20261220-homefix4"></script>
   <script src="/home-catalog.js?v=20261220"></script>
-  <script src="/homepage.js?v=20261220"></script>
+  <script src="/homepage.js?v=20261220-homefix4"></script>
   <script>
     var translations={
       en:{

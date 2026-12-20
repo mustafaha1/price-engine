@@ -2,14 +2,19 @@
    expired cache, monthly payments, or a missing retailer listing. */
 'use strict';
 var homeRotation=0,homeOffers=new Map(),homeFetchGeneration=0,homeController=null;
-var homeExpiryTimer=null,homeFeedLoading=false;
+var homeExpiryTimer=null,homeFeedLoading=false,homeMarket=null;
+var HOME_PRICE_TTL=600000,HOME_PREVIEW_TTL=7*24*60*60*1000;
 function activeHome(){return document.body.classList.contains('pe-home-mode');}
-function homeOfferValid(offer,market){
+function homePreviewValid(offer,market){
   const ts=Date.parse(offer?.checked_at);
-  return !!offer && offer.currency===PriceEngineOffers.markets[market] &&
-    Number.isFinite(offer.price) && offer.price>0 && typeof offer.title==='string' &&
-    typeof offer.retailer==='string' && Number.isFinite(ts) && ts<=Date.now() &&
-    Date.now()-ts<600000;
+  return !!offer && !!PriceEngineOffers.markets[market] && offer.currency===PriceEngineOffers.markets[market] &&
+    typeof offer.title==='string' && typeof offer.image==='string' && /^https:\/\//i.test(offer.image) &&
+    Number.isFinite(ts) && ts<=Date.now() && Date.now()-ts<HOME_PREVIEW_TTL;
+}
+function homeOfferValid(offer,market){
+  return homePreviewValid(offer,market) && !offer.preview_only &&
+    Number.isFinite(offer.price) && offer.price>0 && typeof offer.retailer==='string' &&
+    Date.now()-Date.parse(offer.checked_at)<HOME_PRICE_TTL;
 }
 function clearHomeRequest(){
   homeFetchGeneration++;
@@ -26,30 +31,43 @@ function renderHome(){
   const grid=document.getElementById('homeProductGrid');
   const market=document.getElementById('countrySelect').value;
   const ordered=[...PriceEngineHomeCatalog.slice(homeRotation),...PriceEngineHomeCatalog.slice(0,homeRotation)];
+  const min=readRange('minPrice'),max=readRange('maxPrice'),sort=document.getElementById('sortSelect').value;
+  const invalidRange=min!==null&&max!==null&&min>max;
+  const budget=min!==null||max!==null;
   const focused=document.activeElement?.dataset?.query;
   grid.replaceChildren();
   let expiry=Infinity,count=0;
-  ordered.forEach((item,index)=>{
-    const entry=homeOffers.get(item.key);
+  const cards=ordered.map(item=>{
+    const entry=homeMarket===market?homeOffers.get(item.key):null;
+    const preview=homePreviewValid(entry,market)?entry:null;
     const offer=homeOfferValid(entry,market)?entry:null;
-    if(offer){count++;expiry=Math.min(expiry,Date.parse(offer.checked_at)+600000);}
+    if(preview)expiry=Math.min(expiry,Date.parse(preview.checked_at)+HOME_PREVIEW_TTL);
+    if(offer)expiry=Math.min(expiry,Date.parse(offer.checked_at)+HOME_PRICE_TTL);
+    return {item,preview,offer};
+  }).filter(({offer})=>!offer||(!invalidRange&&(min===null||offer.price>=min)&&(max===null||offer.price<=max)));
+  if(sort==='price_asc'||sort==='price_desc')cards.sort((a,b)=>{
+    if(!a.offer||!b.offer)return Number(!!b.offer)-Number(!!a.offer);
+    return (a.offer.price-b.offer.price)*(sort==='price_desc'?-1:1);
+  });
+  cards.forEach(({item,preview,offer},index)=>{
+    if(offer)count++;
     const card=document.createElement('button');card.className='pe-product-card';card.type='button';card.dataset.query=item.query;
     const image=document.createElement('div');image.className='pe-home-image';image.style.setProperty('--discovery-colour',item.color);
     const fallback=document.createElement('i');fallback.className='fas '+item.icon+' home-image-fallback';fallback.setAttribute('aria-hidden','true');image.append(fallback);
-    if(offer && /^https:\/\//i.test(offer.image||'')){
+    if(preview){
       const img=document.createElement('img');img.alt='';img.loading=index<6?'eager':'lazy';img.decoding='async';img.referrerPolicy='no-referrer';
-      img.onerror=()=>image.classList.add('missing');img.src=safeOfferImage(offer.image);image.append(img);
+      img.onerror=()=>image.classList.add('missing');img.src=safeOfferImage(preview.image);image.append(img);
     }else image.classList.add('missing');
     card.append(image);
     const info=document.createElement('div');info.className='pe-home-product-info';
     addHomeText(info,'span','pe-home-category',item.category);
-    addHomeText(info,'span','pe-home-name',offer?offer.title:item.name);
+    addHomeText(info,'span','pe-home-name',preview?preview.title:item.name);
     if(offer){
       addHomeText(info,'span','pe-home-price',money(offer.price,offer.currency));
       addHomeText(info,'span','pe-home-detail',offer.retailer+' · '+(PriceEngineOffers.conditionNames[offer.condition]||'Condition unknown'));
       addHomeText(info,'span','pe-home-detail','Checked '+new Date(offer.checked_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));
     }else{
-      addHomeText(info,'span','pe-home-detail','Find current retailer prices');
+      addHomeText(info,'span','pe-home-detail',budget?'Check prices in your range':'Find current retailer prices');
     }
     const action=addHomeText(info,'span','pe-home-compare','Compare prices');
     const icon=document.createElement('i');icon.className='fas fa-search';icon.setAttribute('aria-hidden','true');action.append(icon);card.append(info);
@@ -60,12 +78,12 @@ function renderHome(){
     grid.append(card);
     if(focused===item.query)card.focus({preventScroll:true});
   });
-  document.getElementById('homeFeedStatus').textContent=homeFeedLoading?'Finding recent retailer offers…':count?'Prices shown are recently retrieved listings. Check final price and availability with the seller.':'Choose a product to compare current retailer offers.';
+  document.getElementById('homeFeedStatus').textContent=invalidRange?'Minimum price cannot exceed maximum price.':homeFeedLoading?'Finding recent retailer offers…':count?(budget?'Showing known prices within your range. Cards without prices are suggestions.':'Prices shown are recently retrieved listings. Check final price and availability with the seller.'):budget?'Price limits apply to your search. Cards without prices are suggestions.':'Choose a product to compare current retailer offers.';
   if(Number.isFinite(expiry))homeExpiryTimer=setTimeout(renderHome,Math.max(100,expiry-Date.now()+20));
 }
 async function requestHomeFeed(){
   clearHomeRequest();const token=homeFetchGeneration,market=document.getElementById('countrySelect').value;
-  homeOffers=new Map();homeFeedLoading=true;
+  if(homeMarket!==market){homeOffers=new Map();homeMarket=market;}homeFeedLoading=true;
   homeController=typeof AbortController==='function'?new AbortController():null;
   renderHome();
   try{
@@ -74,7 +92,9 @@ async function requestHomeFeed(){
     const data=await r.json();
     if(token!==homeFetchGeneration||!activeHome()||document.getElementById('countrySelect').value!==market)return;
     if(data.success&&data.country===market&&Array.isArray(data.offers)){
-      for(const entry of data.offers)if(homeOfferValid(entry,market))homeOffers.set(entry.key,entry);
+      const nextOffers=new Map();
+      for(const entry of data.offers)if(homePreviewValid(entry,market))nextOffers.set(entry.key,entry);
+      homeOffers=nextOffers;
     }
   }catch(_){/* suggestions remain clickable when API is unavailable */}
   if(token!==homeFetchGeneration||!activeHome())return;
@@ -91,7 +111,6 @@ function showHome(){
   ['storeSection','categoryCarousel','carouselDots','loadMoreWrap','adTop','adBottom'].forEach(id=>document.getElementById(id).style.display='none');
   document.getElementById('stats').textContent='';document.getElementById('results').replaceChildren();
   document.getElementById('offerFilters').open=false;
-  document.getElementById('minPrice').value='';document.getElementById('maxPrice').value='';
   allSearchResults=[];currentSearchQuery='';activeStoreFilter=null;clearCompare();resetOfferFilters(false);
   document.querySelectorAll('#categoryChips .category-chip').forEach(chip=>{
     const active=chip.dataset.cat==='-1';chip.classList.toggle('active',active);chip.setAttribute('aria-pressed',String(active));
