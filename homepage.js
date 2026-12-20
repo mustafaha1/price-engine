@@ -3,6 +3,7 @@
 'use strict';
 var homeRotation=0,homeOffers=new Map(),homeFetchGeneration=0,homeController=null;
 var homeExpiryTimer=null,homeFeedLoading=false,homeMarket=null;
+var homeFailedImages=new Set();
 var HOME_PRICE_TTL=600000,HOME_PREVIEW_TTL=7*24*60*60*1000;
 function activeHome(){return document.body.classList.contains('pe-home-mode');}
 function homePreviewValid(offer,market){
@@ -39,8 +40,8 @@ function renderHome(){
   let expiry=Infinity,count=0;
   const cards=ordered.map(item=>{
     const entry=homeMarket===market?homeOffers.get(item.key):null;
-    const preview=homePreviewValid(entry,market)?entry:null;
-    const offer=homeOfferValid(entry,market)?entry:null;
+    const preview=homePreviewValid(entry,market)&&!homeFailedImages.has(entry.image)&&/^https:\/\//i.test(safeOfferImage(entry.image))?entry:null;
+    const offer=preview&&homeOfferValid(entry,market)?entry:null;
     if(preview)expiry=Math.min(expiry,Date.parse(preview.checked_at)+HOME_PREVIEW_TTL);
     if(offer)expiry=Math.min(expiry,Date.parse(offer.checked_at)+HOME_PRICE_TTL);
     return {item,preview,offer};
@@ -54,9 +55,18 @@ function renderHome(){
     const card=document.createElement('button');card.className='pe-product-card';card.type='button';card.dataset.query=item.query;
     const image=document.createElement('div');image.className='pe-home-image';image.style.setProperty('--discovery-colour',item.color);
     const fallback=document.createElement('i');fallback.className='fas '+item.icon+' home-image-fallback';fallback.setAttribute('aria-hidden','true');image.append(fallback);
-    if(preview){
-      const img=document.createElement('img');img.alt='';img.loading=index<6?'eager':'lazy';img.decoding='async';img.referrerPolicy='no-referrer';
-      img.onerror=()=>image.classList.add('missing');img.src=safeOfferImage(preview.image);image.append(img);
+    const example=typeof PriceEngineHomePhotos==='undefined'?null:PriceEngineHomePhotos[item.key];
+    if(preview||example){
+      const img=document.createElement('img');img.alt=preview?'':example.label+' (example photo)';img.loading=index<6?'eager':'lazy';img.decoding='async';img.referrerPolicy='no-referrer';
+      img.onerror=()=>{
+        if(preview){
+          // A broken retailer photo must not be replaced by an unrelated photo
+          // alongside the original offer price/title. Redraw as a search suggestion.
+          if(!card.isConnected||homeFailedImages.has(preview.image))return;
+          homeFailedImages.add(preview.image);renderHome();
+        }else image.classList.add('missing');
+      };
+      img.src=preview?safeOfferImage(preview.image):example.src;image.append(img);
     }else image.classList.add('missing');
     card.append(image);
     const info=document.createElement('div');info.className='pe-home-product-info';
@@ -67,6 +77,7 @@ function renderHome(){
       addHomeText(info,'span','pe-home-detail',offer.retailer+' · '+(PriceEngineOffers.conditionNames[offer.condition]||'Condition unknown'));
       addHomeText(info,'span','pe-home-detail','Checked '+new Date(offer.checked_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}));
     }else{
+      if(!preview&&example)addHomeText(info,'span','pe-example-label','Example photo · model may differ');
       addHomeText(info,'span','pe-home-detail',budget?'Check prices in your range':'Find current retailer prices');
     }
     const action=addHomeText(info,'span','pe-home-compare','Compare prices');
@@ -83,7 +94,7 @@ function renderHome(){
 }
 async function requestHomeFeed(){
   clearHomeRequest();const token=homeFetchGeneration,market=document.getElementById('countrySelect').value;
-  if(homeMarket!==market){homeOffers=new Map();homeMarket=market;}homeFeedLoading=true;
+  if(homeMarket!==market){homeOffers=new Map();homeMarket=market;homeFailedImages.clear();}homeFeedLoading=true;
   homeController=typeof AbortController==='function'?new AbortController():null;
   renderHome();
   try{
@@ -94,7 +105,7 @@ async function requestHomeFeed(){
     if(data.success&&data.country===market&&Array.isArray(data.offers)){
       const nextOffers=new Map();
       for(const entry of data.offers)if(homePreviewValid(entry,market))nextOffers.set(entry.key,entry);
-      homeOffers=nextOffers;
+      homeOffers=nextOffers;homeFailedImages.clear();
     }
   }catch(_){/* suggestions remain clickable when API is unavailable */}
   if(token!==homeFetchGeneration||!activeHome())return;

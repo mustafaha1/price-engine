@@ -455,6 +455,11 @@
     .pe-home-image.missing img{display:none}
     .pe-home-image.missing .home-image-fallback{display:block;color:var(--discovery-colour)}
     .pe-home-image.missing{background:var(--bg)}
+    .pe-photo-credits{margin:12px 0 0;font-size:.74rem;color:var(--muted);line-height:1.5}
+    .pe-photo-credits summary{cursor:pointer;width:fit-content;text-decoration:underline}
+    .pe-photo-credits ul{padding-left:18px;overflow-wrap:anywhere}
+    .pe-photo-credits a{color:inherit;text-decoration:underline}
+    .pe-example-label{font-size:.72rem;color:var(--muted);line-height:1.3}
     .pe-home-detail{font-size:.72rem;color:var(--muted);line-height:1.3;overflow-wrap:anywhere}
     #peHome[hidden]{display:none!important}
     .pe-home-name{overflow-wrap:anywhere}
@@ -644,6 +649,21 @@
     <section class="pe-home" id="peHome" hidden aria-labelledby="homeProductTitle">
       <div class="pe-home-heading"><div><h2 id="homeProductTitle">Explore products</h2><p id="homeFeedStatus" role="status">Choose a product to compare current retailer offers.</p></div><button class="pe-refresh" type="button" onclick="rotateHome()" aria-label="Show a different product selection"><i class="fas fa-sync-alt" aria-hidden="true"></i> Refresh</button></div>
       <div class="pe-product-grid" id="homeProductGrid"></div>
+      <details class="pe-photo-credits"><summary>Example photo credits</summary><p>These are category examples, not retailer listings. Models may differ. The images are resized Wikimedia Commons thumbnails; each retains its original licence.</p><ul>
+        <li>HP laptops: <a href="https://commons.wikimedia.org/wiki/File:EliteBook850G3-Open_Touch.jpg" target="_blank" rel="noopener noreferrer">EliteBook850G3-Open Touch.jpg</a> — Techmanprieto / <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> (via Wikimedia Commons).</li>
+        <li>Nike Air Max trainers: <a href="https://commons.wikimedia.org/wiki/File:Nike_Air_Max_90.jpg" target="_blank" rel="noopener noreferrer">Nike Air Max 90.jpg</a> — Mfagoaguna1 / <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> (via Wikimedia Commons).</li>
+        <li>Dyson V8 vacuum cleaners: <a href="https://commons.wikimedia.org/wiki/File:Dyson_V8_handstick_vacuum.jpg" target="_blank" rel="noopener noreferrer">Dyson V8 handstick vacuum.jpg</a> — Your Best Digs / <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener noreferrer">CC BY 2.0</a> (via Wikimedia Commons).</li>
+        <li>Air fryers: <a href="https://commons.wikimedia.org/wiki/File:Air_Fryer_5458.jpg" target="_blank" rel="noopener noreferrer">Air Fryer 5458.jpg</a> — Ashley Pomeroy / <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> (via Wikimedia Commons).</li>
+        <li>Adjustable dumbbells: <a href="https://commons.wikimedia.org/wiki/File:TwoDumbbells.JPG" target="_blank" rel="noopener noreferrer">TwoDumbbells.JPG</a> — GeorgeStepanek / <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a> (via Wikimedia Commons).</li>
+        <li>DeWalt cordless drills: <a href="https://commons.wikimedia.org/wiki/File:DeWalt_20_Volt_Max_Cordless_Drill.jpg" target="_blank" rel="noopener noreferrer">DeWalt 20 Volt Max Cordless Drill.jpg</a> — TaurusEmerald / <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> (via Wikimedia Commons).</li>
+        <li>Samsung smart TVs: <a href="https://commons.wikimedia.org/wiki/File:Samsung_UE40MU6409U-4613.jpg" target="_blank" rel="noopener noreferrer">Samsung UE40MU6409U-4613.jpg</a> — © Raimond Spekking / <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> (via Wikimedia Commons).</li>
+        <li>LEGO building sets: <a href="https://commons.wikimedia.org/wiki/File:Pile_of_lego_blocks.jpg" target="_blank" rel="noopener noreferrer">Pile of lego blocks.jpg</a> — GTurnbull925 / <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> (via Wikimedia Commons).</li>
+        <li>Lipstick sets: <a href="https://commons.wikimedia.org/wiki/File:Lipstick-_My_top_5%21_-_18072840654.jpg" target="_blank" rel="noopener noreferrer">Lipstick- My top 5! - 18072840654.jpg</a> — Vanilla and lace / <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noopener noreferrer">CC BY 2.0</a> (via Wikimedia Commons).</li>
+        <li>Car brake pads: <a href="https://commons.wikimedia.org/wiki/File:Performance_Disk_Brake_Pads.jpg" target="_blank" rel="noopener noreferrer">Performance Disk Brake Pads.jpg</a> — Treemonster86 / <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a> (via Wikimedia Commons); white balance/crop by A7N8X.</li>
+        <li>Hardcover books: <a href="https://commons.wikimedia.org/wiki/File:Old_Books_01.JPG" target="_blank" rel="noopener noreferrer">Old Books 01.JPG</a> — Ch. Maderthoner / <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer">CC0 1.0</a> (via Wikimedia Commons).</li>
+        <li>Digital blood pressure monitors: <a href="https://commons.wikimedia.org/wiki/File:Digital_Blood_Pressure_Monitor.jpg" target="_blank" rel="noopener noreferrer">Digital Blood Pressure Monitor.jpg</a> — Solaris2006 / <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 3.0</a> (via Wikimedia Commons).</li>
+        <li>Apple iPhone 15: <a href="https://commons.wikimedia.org/wiki/File:IPhone15.jpg" target="_blank" rel="noopener noreferrer">IPhone15.jpg</a> — Ka Kit Pang / <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a> (via Wikimedia Commons).</li>
+      </ul></details>
     </section>
     <div class="results-stats" id="stats"></div>
     <div id="adTop" style="display:none"><div class="ad-label" data-i18n="advertisement">Advertisement</div><div class="ad-container"><ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-5117941503613772" data-ad-slot="1234567890" data-ad-format="auto" data-full-width-responsive="true"></ins></div></div>
@@ -715,7 +735,8 @@
   <script src="/offer-tools.js?v=20261220-activity"></script>
   <script src="/offer-ui.js?v=20261220-homefix4"></script>
   <script src="/home-catalog.js?v=20261220"></script>
-  <script src="/homepage.js?v=20261220-homefix4"></script>
+  <script async src="/home-photos.js?v=20261220-homephotos5"></script>
+  <script src="/homepage.js?v=20261220-homephotos5"></script>
   <script>
     var translations={
       en:{
