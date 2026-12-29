@@ -52,7 +52,7 @@ function renderHome(){
   });
   cards.forEach(({item,preview,offer},index)=>{
     if(offer)count++;
-    const card=document.createElement('button');card.className='pe-product-card';card.type='button';card.dataset.query=item.query;
+    const card=document.createElement('button');card.className='pe-product-card';card.type='button';card.dataset.query=item.query;card.dataset.category=item.key;
     const image=document.createElement('div');image.className='pe-home-image';image.style.setProperty('--discovery-colour',item.color);
     const fallback=document.createElement('i');fallback.className='fas '+item.icon+' home-image-fallback';fallback.setAttribute('aria-hidden','true');image.append(fallback);
     const example=typeof PriceEngineHomePhotos==='undefined'?null:PriceEngineHomePhotos[item.key];
